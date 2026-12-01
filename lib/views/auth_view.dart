@@ -1,5 +1,5 @@
 // ============================================================
-// auth_view.dart — AuthView + LockView
+// auth_view.dart — AuthView (Masuk / Daftar / Akun tersimpan)
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 
 import '../controllers/auth_controller.dart';
 import '../core/core.dart';
+import '../core/nik_service.dart';
 
 // ============================================================
 // auth_view.dart — REWRITE
@@ -23,11 +24,12 @@ class AuthView extends StatefulWidget {
   State<AuthView> createState() => _AuthViewState();
 }
 
-class _AuthViewState extends State<AuthView>
-    with SingleTickerProviderStateMixin {
+class _AuthViewState extends State<AuthView> {
   final AuthController _authController = Get.find<AuthController>();
 
-  late TabController _tabController;
+  // 3 halaman: 0 = akun tersimpan (Login Cepat, tersembunyi: geser kiri→kanan),
+  // 1 = masuk (awal), 2 = daftar (geser kanan→kiri)
+  final PageController _page = PageController(initialPage: 1);
 
   // Form keys
   final _loginFormKey = GlobalKey<FormState>();
@@ -41,6 +43,7 @@ class _AuthViewState extends State<AuthView>
   final _regNamaCtrl = TextEditingController();
   final _regEmailCtrl = TextEditingController();
   final _regTeleponCtrl = TextEditingController();
+  final _regNikCtrl = TextEditingController();
   final _regPasswordCtrl = TextEditingController();
   final _regConfirmPassCtrl = TextEditingController();
 
@@ -49,9 +52,6 @@ class _AuthViewState extends State<AuthView>
   bool _regPasswordVisible = false;
   bool _regConfirmVisible = false;
 
-  // "Login Cepat" — default aktif, ala Facebook
-  bool _ingatSaya = true;
-
   // Bubble akun tersimpan (Login Cepat di form login)
   final FocusNode _passwordFocus = FocusNode();
   String? _bukaUid; // uid bubble yang sedang dibuka (spinner)
@@ -59,16 +59,12 @@ class _AuthViewState extends State<AuthView>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    // Isi otomatis email akun yang tersimpan (Login Cepat)
-    if (LocalStore.hasSavedProfile) {
-      _loginEmailCtrl.text = LocalStore.savedEmail ?? '';
-    }
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _page.dispose();
+    _regNikCtrl.dispose();
     _passwordFocus.dispose();
     _loginEmailCtrl.dispose();
     _loginPasswordCtrl.dispose();
@@ -90,7 +86,7 @@ class _AuthViewState extends State<AuthView>
     final bool success = await _authController.login(
       email: _loginEmailCtrl.text,
       password: _loginPasswordCtrl.text,
-      rememberMe: _ingatSaya,
+      rememberMe: true,
     );
 
     // Hanya tampilkan error jika BENAR-BENAR gagal — AuthController
@@ -114,7 +110,8 @@ class _AuthViewState extends State<AuthView>
       email: _regEmailCtrl.text,
       password: _regPasswordCtrl.text,
       nomorTelepon: _regTeleponCtrl.text,
-      rememberMe: _ingatSaya,
+      nik: _regNikCtrl.text,
+      rememberMe: true,
     );
 
     if (success) {
@@ -195,6 +192,9 @@ class _AuthViewState extends State<AuthView>
     );
   }
 
+  void _ke(int i) => _page.animateToPage(i,
+      duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+
   void _showError(String message) {
     Get.snackbar(
       'Gagal',
@@ -233,15 +233,12 @@ class _AuthViewState extends State<AuthView>
           child: Column(
             children: [
               FadeSlideIn(duration: const Duration(milliseconds: 550), child: _buildHeader()),
-              FadeSlideIn(
-                delay: const Duration(milliseconds: 120),
-                child: _buildTabBar(),
-              ),
               SizedBox(
-                height: MediaQuery.of(context).size.height * 0.78,
-                child: TabBarView(
-                  controller: _tabController,
+                height: MediaQuery.of(context).size.height * 0.85,
+                child: PageView(
+                  controller: _page,
                   children: [
+                    _buildHalamanAkunTersimpan(),
                     _buildLoginForm(),
                     _buildRegisterForm(),
                   ],
@@ -255,17 +252,54 @@ class _AuthViewState extends State<AuthView>
   }
 
   // ─────────────────────────────────────────────────────────
+  // WIDGET: Kredit pembuat — logo kampus + teks jadi satu blok rapi
+  // ─────────────────────────────────────────────────────────
+  Widget _buildKreditMahasiswa() {
+    // Tanpa kotak/latar (transparan). Logo kecil dan menempel ke teks.
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Image.asset('assets/logo_mahasiswa.png',
+            width: 26, height: 26, fit: BoxFit.contain),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Dibuat oleh Mahasiswa',
+                  style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      color: Colors.white.withOpacity(0.92))),
+              Text('Institut Teknologi dan Bisnis Bina Sarana Global',
+                  style: TextStyle(
+                      fontSize: 10,
+                      height: 1.25,
+                      color: Colors.white.withOpacity(0.8))),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────
   // WIDGET: Header dengan lingkaran dekoratif + logo animasi
   // ─────────────────────────────────────────────────────────
   Widget _buildHeader() {
     return MotifHeader(
       role: 'warga',
-      padding: const EdgeInsets.fromLTRB(24, 34, 24, 56),
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 40),
       child: SizedBox(
         width: double.infinity,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            _buildKreditMahasiswa(),
+            const SizedBox(height: 16),
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0.6, end: 1.0),
               duration: const Duration(milliseconds: 700),
@@ -311,81 +345,6 @@ class _AuthViewState extends State<AuthView>
               'Satu aplikasi untuk seluruh urusan desa',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: Colors.white70),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────
-  // WIDGET: Tab Bar (Masuk / Daftar)
-  // ─────────────────────────────────────────────────────────
-  Widget _buildTabBar() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: TabBar(
-        controller: _tabController,
-        indicator: BoxDecoration(
-          color: AppTheme.primaryColor('warga'),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        indicatorSize: TabBarIndicatorSize.tab,
-        indicatorPadding: const EdgeInsets.all(4),
-        labelColor: Colors.white,
-        unselectedLabelColor: AppTheme.textSecondary,
-        labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-        dividerColor: Colors.transparent,
-        tabs: const [
-          Tab(text: 'Masuk'),
-          Tab(text: 'Daftar'),
-        ],
-      ),
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────
-  // Checkbox "Ingat saya" (Login Cepat)
-  // ─────────────────────────────────────────────────────────
-  Widget _buildIngatSaya() {
-    return BouncyTap(
-      onTap: () => setState(() => _ingatSaya = !_ingatSaya),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: _ingatSaya
-              ? AppTheme.primaryColor('warga').withOpacity(0.08)
-              : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                color: _ingatSaya ? AppTheme.primaryColor('warga') : Colors.white,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(
-                  color: _ingatSaya ? AppTheme.primaryColor('warga') : Colors.grey.shade400,
-                  width: 1.5,
-                ),
-              ),
-              child: _ingatSaya
-                  ? const Icon(Icons.check, size: 15, color: Colors.white)
-                  : null,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Ingat saya di perangkat ini (Login Cepat)',
-                style: TextStyle(fontSize: 12.5, color: AppTheme.textPrimary),
-              ),
             ),
           ],
         ),
@@ -451,39 +410,39 @@ class _AuthViewState extends State<AuthView>
     );
   }
 
-  Widget _buildAkunTersimpan() {
+  /// Halaman tersembunyi (geser dari kiri ke kanan di halaman Masuk).
+  Widget _buildHalamanAkunTersimpan() {
     final akunList = LocalStore.savedAccounts;
-    if (akunList.isEmpty) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: EdgeInsets.only(bottom: 8),
-          child: Text(
-            'Akun tersimpan di perangkat ini',
-            style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.textSecondary),
-          ),
-        ),
-        ...akunList.map(_buildBubbleAkun),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            Expanded(child: Divider()),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10),
-              child: Text('atau masuk dengan akun lain',
-                  style:
-                      TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 8),
+          Text('Login Cepat',
+              style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary)),
+          const SizedBox(height: 4),
+          Text('Ketuk akun yang pernah masuk di perangkat ini.',
+              style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+          const SizedBox(height: 20),
+          if (akunList.isEmpty)
+            Text('Belum ada akun tersimpan.',
+                style: TextStyle(color: AppTheme.textSecondary))
+          else
+            ...akunList.map(_buildBubbleAkun),
+          const SizedBox(height: 12),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => _ke(1),
+              icon: const Icon(Icons.arrow_forward, size: 18),
+              label: const Text('Masuk dengan akun lain'),
             ),
-            Expanded(child: Divider()),
-          ],
-        ),
-        const SizedBox(height: 16),
-      ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -598,13 +557,12 @@ class _AuthViewState extends State<AuthView>
             ),
             const SizedBox(height: 20),
 
-            // ── Bubble akun tersimpan (ala Facebook) ──
-            _buildAkunTersimpan(),
-            const SizedBox(height: 8),
-
             TextFormField(
               controller: _loginEmailCtrl,
               keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: TextCapitalization.none,
               validator: AppUtils.validateEmail,
               decoration: const InputDecoration(
                 labelText: 'Email',
@@ -617,6 +575,8 @@ class _AuthViewState extends State<AuthView>
             TextFormField(
               controller: _loginPasswordCtrl,
               focusNode: _passwordFocus,
+              autocorrect: false,
+              enableSuggestions: false,
               obscureText: !_loginPasswordVisible,
               validator: AppUtils.validatePassword,
               onFieldSubmitted: (_) => _doLogin(),
@@ -639,9 +599,6 @@ class _AuthViewState extends State<AuthView>
               ),
             ),
             const SizedBox(height: 14),
-
-            _buildIngatSaya(),
-            const SizedBox(height: 4),
 
             Align(
               alignment: Alignment.centerRight,
@@ -682,7 +639,7 @@ class _AuthViewState extends State<AuthView>
                   style: TextStyle(color: AppTheme.textSecondary),
                 ),
                 TextButton(
-                  onPressed: () => _tabController.animateTo(1),
+                  onPressed: () => _ke(2),
                   child: const Text('Daftar sekarang'),
                 ),
               ],
@@ -727,7 +684,7 @@ class _AuthViewState extends State<AuthView>
               validator: (v) => AppUtils.validateRequired(v, label: 'Nama'),
               decoration: const InputDecoration(
                 labelText: 'Nama Lengkap',
-                hintText: 'Masukkan nama lengkap Anda',
+                hintText: 'Nama lengkap sesuai KTP',
                 prefixIcon: Icon(Icons.person_outlined),
               ),
             ),
@@ -736,6 +693,8 @@ class _AuthViewState extends State<AuthView>
             TextFormField(
               controller: _regEmailCtrl,
               keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              enableSuggestions: false,
               validator: AppUtils.validateEmail,
               decoration: const InputDecoration(
                 labelText: 'Email',
@@ -754,6 +713,25 @@ class _AuthViewState extends State<AuthView>
                 labelText: 'Nomor Telepon / WhatsApp',
                 hintText: '08xxxxxxxxxx',
                 prefixIcon: Icon(Icons.phone_outlined),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            TextFormField(
+              controller: _regNikCtrl,
+              keyboardType: TextInputType.number,
+              maxLength: 16,
+              validator: (v) {
+                final n = NikService.bersihkan(v ?? '');
+                if (n.length != 16) return 'NIK harus 16 digit angka';
+                if (!NikService.sah(n)) return 'NIK tidak terdaftar';
+                return null;
+              },
+              decoration: const InputDecoration(
+                labelText: 'NIK (wajib)',
+                hintText: '16 digit NIK',
+                prefixIcon: Icon(Icons.badge_outlined),
+                counterText: '',
               ),
             ),
             const SizedBox(height: 16),
@@ -814,7 +792,6 @@ class _AuthViewState extends State<AuthView>
             ),
             const SizedBox(height: 14),
 
-            _buildIngatSaya(),
             const SizedBox(height: 20),
 
             Obx(() => SizedBox(
@@ -845,7 +822,7 @@ class _AuthViewState extends State<AuthView>
                   style: TextStyle(color: AppTheme.textSecondary),
                 ),
                 TextButton(
-                  onPressed: () => _tabController.animateTo(0),
+                  onPressed: () => _ke(1),
                   child: const Text('Masuk'),
                 ),
               ],
@@ -884,218 +861,6 @@ class _AuthViewState extends State<AuthView>
         const SizedBox(width: 8),
         Text(label, style: TextStyle(fontSize: 11, color: warna, fontWeight: FontWeight.w600)),
       ],
-    );
-  }
-}
-
-
-// ============================================================
-// lock_view.dart
-// Layar "Login Cepat" ala Facebook/Messenger.
-//
-// Sesi Firebase TIDAK diputus saat logout jika pengguna
-// mengaktifkan "Login Cepat" — aplikasi hanya menampilkan layar
-// ini dengan avatar yang dikelilingi cincin gelombang animasi.
-// Cukup DIKETUK untuk langsung masuk lagi tanpa password.
-// ============================================================
-
-class LockView extends StatefulWidget {
-  const LockView({super.key});
-
-  @override
-  State<LockView> createState() => _LockViewState();
-}
-
-class _LockViewState extends State<LockView> {
-  bool _membuka = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Pengaman: kalau ternyata tidak ada snapshot profil tersimpan,
-    // layar ini tidak berguna — lempar balik ke login penuh.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!LocalStore.hasSavedProfile) {
-        Get.offAllNamed('/login');
-      }
-    });
-  }
-
-  Future<void> _bukaKunci() async {
-    if (_membuka) return;
-    setState(() => _membuka = true);
-    final authCtrl = Get.find<AuthController>();
-    final ok = await authCtrl.quickUnlock();
-    if (!ok && mounted) {
-      setState(() => _membuka = false);
-    }
-    // Jika berhasil, AuthController sudah menavigasikan ke /home.
-  }
-
-  void _gantiAkun() {
-    Get.dialog(
-      AlertDialog(
-        title: const Text('Ganti Akun?'),
-        content: Text(
-          'Anda akan keluar dari akun ${LocalStore.savedNama ?? ''}. '
-          'Akun ini tetap tersimpan di perangkat dan bisa dipilih lagi dari layar login.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: const Text('Batal')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () {
-              Get.back();
-              Get.find<AuthController>().switchAccount();
-            },
-            child: const Text('Ya, Ganti Akun', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final String nama = LocalStore.savedNama ?? 'Pengguna';
-    final String foto = LocalStore.savedFoto ?? '';
-    final String role = LocalStore.savedRole ?? 'warga';
-    final Color warna = AppTheme.primaryColor(role);
-
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: BoxDecoration(gradient: AppTheme.gradient(role)),
-        child: SafeArea(
-          child: Column(
-            children: [
-              const Spacer(flex: 2),
-              FadeSlideIn(
-                child: Column(
-                  children: [
-                    const Icon(Icons.location_city, color: Colors.white, size: 34),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Talagasari Hub',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(flex: 2),
-
-              // ── Avatar dengan gelombang animasi ──
-              FadeSlideIn(
-                delay: const Duration(milliseconds: 150),
-                child: BouncyTap(
-                  onTap: _bukaKunci,
-                  child: PulseWave(
-                    color: Colors.white,
-                    size: 128,
-                    child: Container(
-                      width: 116,
-                      height: 116,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white,
-                        border: Border.all(color: Colors.white, width: 4),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.2),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                        image: foto.isNotEmpty
-                            ? DecorationImage(
-                                image: ImageUtil.provider(foto),
-                                fit: BoxFit.cover,
-                              )
-                            : null,
-                      ),
-                      child: foto.isEmpty
-                          ? Center(
-                              child: Text(
-                                AppUtils.inisial(nama),
-                                style: TextStyle(
-                                  fontSize: 40,
-                                  fontWeight: FontWeight.bold,
-                                  color: warna,
-                                ),
-                              ),
-                            )
-                          : (_membuka
-                              ? Container(
-                                  decoration: const BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Colors.black26,
-                                  ),
-                                  child: const Center(
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 3,
-                                    ),
-                                  ),
-                                )
-                              : null),
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 28),
-              FadeSlideIn(
-                delay: const Duration(milliseconds: 250),
-                child: Text(
-                  nama,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              FadeSlideIn(
-                delay: const Duration(milliseconds: 300),
-                child: Text(
-                  AppTheme.labelRole(role),
-                  style: const TextStyle(color: Colors.white70, fontSize: 12.5),
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              FadeSlideIn(
-                delay: const Duration(milliseconds: 380),
-                child: Text(
-                  _membuka ? 'Membuka sesi...' : 'Ketuk avatar untuk masuk kembali',
-                  style: const TextStyle(color: Colors.white60, fontSize: 12.5),
-                ),
-              ),
-
-              const Spacer(flex: 3),
-
-              FadeSlideIn(
-                delay: const Duration(milliseconds: 450),
-                child: TextButton(
-                  onPressed: _gantiAkun,
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  child: const Text(
-                    'Bukan Anda? Ganti atau tambah akun',
-                    style: TextStyle(decoration: TextDecoration.underline),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
