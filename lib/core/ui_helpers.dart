@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter, TextInputFormatter, TextEditingValue, TextSelection;
 import 'package:flutter_map/flutter_map.dart';
+import 'feature_flags.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
@@ -1298,6 +1299,8 @@ class _PetaDenganLokasiState extends State<PetaDenganLokasi> {
 
   @override
   Widget build(BuildContext context) {
+    // [HIDDEN-FITUR] Peta OpenStreetMap hanya di mode lanjutan. Mode skripsi: tidak ditampilkan.
+    if (!FiturLanjutan.aktif) return const SizedBox.shrink();
     return SizedBox(
       height: widget.tinggi,
       child: Stack(children: [
@@ -1516,6 +1519,8 @@ class _PemilihPetaState extends State<PemilihPeta> with AutomaticKeepAliveClient
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    // [HIDDEN-FITUR] Peta OpenStreetMap hanya di mode lanjutan. Mode skripsi: tidak ditampilkan.
+    if (!FiturLanjutan.aktif) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1944,6 +1949,8 @@ class _PetaDaftarState extends State<PetaDaftar> {
 
   @override
   Widget build(BuildContext context) {
+    // [HIDDEN-FITUR] Peta OpenStreetMap hanya di mode lanjutan. Mode skripsi: tidak ditampilkan.
+    if (!FiturLanjutan.aktif) return const SizedBox.shrink();
     final t = widget.titik;
     final pusat = t.isEmpty
         ? const LatLng(-6.239265, 106.530200)
