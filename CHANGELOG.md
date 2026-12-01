@@ -1,3 +1,32 @@
+## Statistik hidden, umpan balik 2 sasaran, log keputusan mengikuti mode, kredit login
+- Akun (admin): **Statistik Desa** hidden (muncul saat mode lanjutan). Umpan Balik Warga dan Log Keputusan tetap ada.
+- Umpan balik: **Pelayanan Kepala Desa dihapus** (role hanya Admin & Warga). Warga bisa menilai **Aplikasi** atau **Pelayanan Admin Desa**; admin membaca keduanya.
+- Log Keputusan: entri milik fitur hidden (Jasa, Lapak, Lowongan Jasa, Pengaduan, Surat, Suara Warga, Agenda) dan chip filternya disembunyikan; baru tampil saat mode lanjutan dibuka.
+- Login: kredit "Dibuat oleh Mahasiswa – Institut Teknologi dan Bisnis Bina Sarana Global" dipindah ke header (langsung terlihat), tanpa kotak/latar, logo kecil menempel ke teks.
+
+## Komentar bercabang, chat pribadi, notifikasi 2 tipe, profil mode skripsi
+- Komentar info: balasan bercabang (Balas), foto profil, label Pemosting, tombol **Chat pribadi**, Suka, Laporkan, Hapus (hapus komentar utama ikut menghapus balasannya).
+- Notifikasi info warga (tampil di mode skripsi): Komentar baru, Balasan komentar, Info baru, Chat pribadi. Ketuk komentar/info baru membuka postingannya.
+- Notifikasi layanan (HIDDEN-FITUR): chat jasa/lapak (`chat_layanan`), jasa, pesanan, lapak, surat, agenda, suara warga, pengaduan. Daftar Obrolan di mode skripsi hanya chat pribadi.
+- Profil publik: tombol **Chat Pribadi**; tab, lencana, dan data Jasa/Lapak/Lowongan hidden di mode skripsi, muncul saat fitur dibuka.
+
+## Mode skripsi: notifikasi info, filter 4 tombol, Lowongan Kerja, peta hidden, logo
+- Penanda fitur hidden: `lib/core/feature_flags.dart` + komentar `[HIDDEN-FITUR]` (cari dengan Ctrl+Shift+F). Fitur skripsi = info warga saja.
+- Tombol Notifikasi tetap ada (navbar & Beranda). Mode skripsi hanya menampilkan notifikasi info warga (postingan, komentar, persetujuan). Notifikasi surat, suara warga, agenda, pengaduan, jasa, pesanan, lapak, lowongan jasa disembunyikan. Banner notifikasi cepat dihapus.
+- Ajukan Info: jenis baru **Lowongan Kerja** (gambar, info lengkap, WhatsApp/telepon, email).
+- Peta OpenStreetMap disembunyikan di mode skripsi; lokasi teks tetap tampil dan tersimpan.
+- Filter Beranda: Info Saya | Semua Info | Tersimpan | Info Lainnya (bottom sheet jenis & kategori).
+- Menu Akun: Jasa Saya dan Panduan Lapak UMKM hidden.
+- Logo login: tanpa kotak putih, teks "Institut Teknologi dan Bisnis Bina Sarana Global".
+
+## Login baru, NIK, fitur tersembunyi, role Admin & Warga saja
+- Login: logo mahasiswa ITB Bina Sarana Global; geser kanan = Daftar, geser kiri = akun tersimpan (Login Cepat tersembunyi, otomatis untuk semua akun yang pernah login). Logout langsung ke halaman login tanpa animasi.
+- Login: input dibersihkan (spasi/karakter tak terlihat) dan dicoba ulang dengan password yang dipangkas.
+- Verifikasi identitas cukup NIK (20 NIK: 3603180807010002–3603180807010021, 1 NIK = 1 akun). Akun lama terverifikasi otomatis diberi NIK; yang belum terverifikasi wajib mengisi NIK di Pengaturan. **Deploy ulang firestore.rules.**
+- Fitur tersembunyi: usap ke atas 2x di navbar membuka Jasa, Pengaduan, Kelola, Tertunda, Notifikasi, dan Layanan Desa di Beranda. Tersembunyi lagi saat logout / aplikasi dibuka ulang.
+- Role Kades dihapus (hanya warga & admin); admin memegang semua hak, data Kades lama diperlakukan sebagai admin. SOS dihapus total.
+- Nama panggilan dihapus; nama lengkap dipakai di mana-mana.
+
 ## Tampilan: foto Beranda penuh, lencana Layanan Desa, detail pengaduan, Suara Warga & Agenda
 - Beranda: foto kartu selebar penuh (tanpa bingkai abu-abu), judul lebih tegas.
 - Layanan Desa (staf): lencana angka merah / centang hijau pada Surat, Suara Warga, Agenda, SOS, Peta Pengaduan.
