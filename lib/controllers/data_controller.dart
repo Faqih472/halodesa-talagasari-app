@@ -246,7 +246,7 @@ class DataController extends GetxController {
         'lat': lat ?? 0,
         'lng': lng ?? 0,
         ...tambahan,
-        'lokasi_nama': lat == null ? '' : lokasiNama,
+        'lokasi_nama': lokasiNama.trim(), // teks lokasi tetap tersimpan tanpa titik peta
         'alasan_penolakan': null,
         'created_at': Timestamp.fromDate(DateTime.now()),
         'published_at': null,
@@ -308,7 +308,7 @@ class DataController extends GetxController {
         publishedAt = DateTime.now();
       }
 
-      await _firestore.collection('announcements').add({
+      final docBaru = await _firestore.collection('announcements').add({
         'judul': judul.trim(),
         'isi': isi.trim(),
         'kategori': kategori,
@@ -320,7 +320,7 @@ class DataController extends GetxController {
         'lat': lat ?? 0,
         'lng': lng ?? 0,
         ...tambahan,
-        'lokasi_nama': lat == null ? '' : lokasiNama,
+        'lokasi_nama': lokasiNama.trim(), // teks lokasi tetap tersimpan tanpa titik peta
         'alasan_penolakan': null,
         'created_at': Timestamp.fromDate(DateTime.now()),
         'published_at':
@@ -333,6 +333,8 @@ class DataController extends GetxController {
             judul: 'Informasi Menunggu Persetujuan',
             isi: 'Admin mengajukan: ${judul.trim()}',
             tipe: 'info');
+      } else if (status == 'published') {
+        _notifInfoBaru(judul.trim(), docBaru.id, uid);
       }
       await fetchDraftList();
       await fetchMenungguKades();
@@ -344,6 +346,17 @@ class DataController extends GetxController {
     } finally {
       isSubmitting.value = false;
     }
+  }
+
+  /// Beri tahu semua warga ada info baru (di latar belakang, tanpa menunggu).
+  /// Tipe 'info_baru' = notifikasi info warga (TAMPIL di mode skripsi).
+  void _notifInfoBaru(String judul, String id, String? penulisUid) {
+    notifPeran(['warga'],
+        judul: 'Info baru',
+        isi: judul,
+        tipe: 'info_baru',
+        targetId: id,
+        kecualiUid: penulisUid);
   }
 
   // ─── APPROVE: Publish konten ──────────────────────────────
@@ -384,6 +397,7 @@ class DataController extends GetxController {
       await fetchMenungguKades();
       await fetchPublishedNews();
 
+      _notifInfoBaru(judul.toString(), docId, authorId?.toString());
       if (authorId != null && authorId.toString().isNotEmpty) {
         try {
           await Get.find<NotificationController>().kirimKe(
@@ -567,6 +581,8 @@ class DataController extends GetxController {
     double? lat,
     double? lng,
     String lokasiNama = '',
+    Map<String, dynamic>? ekstra,
+    String? tema,
   }) async {
     try {
       isSubmitting.value = true;
@@ -594,7 +610,9 @@ class DataController extends GetxController {
         'foto_list': semua,
         'lat': lat ?? 0,
         'lng': lng ?? 0,
-        'lokasi_nama': lat == null ? '' : lokasiNama,
+        'lokasi_nama': lokasiNama.trim(), // teks lokasi tetap tersimpan tanpa titik peta
+        if (ekstra != null) 'ekstra': ekstra,
+        if (tema != null) 'tema': tema,
         if (butuhAccUlang) 'status': 'pending_kades',
         if (butuhAccUlang) 'published_at': null,
         'edited_at': Timestamp.fromDate(DateTime.now()),
@@ -643,6 +661,8 @@ class DataController extends GetxController {
     double? lat,
     double? lng,
     String lokasiNama = '',
+    Map<String, dynamic>? ekstra,
+    String? tema,
   }) async {
     try {
       isSubmitting.value = true;
@@ -664,7 +684,9 @@ class DataController extends GetxController {
           'foto_list': semua,
           'lat': lat ?? 0,
           'lng': lng ?? 0,
-          'lokasi_nama': lat == null ? '' : lokasiNama,
+          'lokasi_nama': lokasiNama.trim(), // teks lokasi tetap tersimpan tanpa titik peta
+          'ekstra': ekstra ?? n.ekstra,
+          'tema': tema ?? n.tema,
           'alasan_ubah': alasanUbah.trim(),
           'diajukan_at': Timestamp.now(),
         },
@@ -2133,7 +2155,7 @@ class OrderController extends GetxController {
             '${mode == 'datang' ? 'Lokasi: ${alamat.trim()}' : 'Di tempat penyedia'}'
             '${deskripsi.trim().isEmpty ? '' : '\nKebutuhan: ${deskripsi.trim()}'}';
         await chat.kirimPesan(room.id, teks,
-            otherUid: s.uidPenyedia, notif: false);
+            otherUid: s.uidPenyedia, notif: false, konteks: 'layanan'); // [HIDDEN-FITUR]
       } catch (_) {}
 
       return await _segar(ref.id);
@@ -2651,7 +2673,7 @@ class LowonganController extends GetxController {
             uidTujuan: l.uid,
             judul: 'Lowongan Ditutup Admin',
             isi: '${l.judul}. Alasan: $alasan',
-            tipe: 'sistem',
+            tipe: 'lowongan',
             targetId: l.id);
         await AuditLog.catat(
             aksi: 'lowongan_blokir',
