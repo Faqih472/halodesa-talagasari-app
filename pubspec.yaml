@@ -59,6 +59,7 @@ flutter:
 
   assets:
     - assets/logo_desa.png
+    - assets/logo_mahasiswa.png
 
   fonts:
     - family: Poppins
