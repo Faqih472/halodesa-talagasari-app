@@ -9,12 +9,66 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter, TextEditingValue, TextSelection;
 import 'package:get/get.dart';
 
 import '../controllers/auth_controller.dart';
 import '../core/core.dart';
 import '../core/models.dart';
 import '../core/ui_helpers.dart';
+
+
+// ─────────────────────────────────────────────────────────────
+// FORMAT RUPIAH: 1500000 -> Rp 1.500.000 (kolom harga & gaji)
+// Angka yang diikuti "juta/ribu/jt/rb" dibiarkan apa adanya.
+// ─────────────────────────────────────────────────────────────
+const Set<String> kolomRupiah = {'harga', 'gaji'};
+
+final RegExp _poleAngka = RegExp(r'\d[\d.,]*');
+final RegExp _satuanTeks = RegExp(r'^\s*(juta|jt|ribu|rb|k\b|miliar|m\b)', caseSensitive: false);
+
+String _beriTitik(String digit) {
+  final b = StringBuffer();
+  for (int i = 0; i < digit.length; i++) {
+    if (i > 0 && (digit.length - i) % 3 == 0) b.write('.');
+    b.write(digit[i]);
+  }
+  return b.toString();
+}
+
+/// Sisipkan titik ribuan saja (dipakai saat mengetik).
+String titikRibuan(String t) => t.replaceAllMapped(_poleAngka, (m) {
+      if (_satuanTeks.hasMatch(t.substring(m.end))) return m[0]!;
+      final d = m[0]!.replaceAll(RegExp(r'[.,]'), '');
+      return _beriTitik(d);
+    });
+
+/// Rapikan jadi "Rp 1.500.000" (dipakai saat menyimpan & menampilkan).
+String rapikanRupiah(String t) {
+  return t.replaceAllMapped(RegExp(r'(Rp\.?\s*)?(\d[\d.,]*)', caseSensitive: false), (m) {
+    if (_satuanTeks.hasMatch(t.substring(m.end))) return m[0]!;
+    final d = m[2]!.replaceAll(RegExp(r'[.,]'), '');
+    if (d.length < 4 && m[1] == null) return m[0]!;
+    return 'Rp ${_beriTitik(d)}';
+  });
+}
+
+class RupiahInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue lama, TextEditingValue baru) {
+    final teks = titikRibuan(baru.text);
+    if (teks == baru.text) return baru;
+    // posisi kursor: hitung jumlah karakter non-titik di kiri kursor
+    final kiri = baru.text.substring(0, baru.selection.baseOffset.clamp(0, baru.text.length));
+    final n = kiri.replaceAll('.', '').length;
+    int pos = 0, hitung = 0;
+    while (pos < teks.length && hitung < n) {
+      if (teks[pos] != '.') hitung++;
+      pos++;
+    }
+    return TextEditingValue(text: teks, selection: TextSelection.collapsed(offset: pos));
+  }
+}
 
 class EkstraField {
   final String key;
@@ -110,6 +164,21 @@ const List<JenisInfo> jenisInfo = [
       'Dokumentasi lomba balap karung, tarik tambang, dan makan kerupuk. Terima kasih kepada panitia dan semua warga yang hadir!',
       fotoBantu: 'Pilih 2 sampai 3 foto terbaik.',
       fotoMin: 2),
+  // Info LOWONGAN KERJA = postingan biasa di Beranda (gambar + info lengkap + kontak).
+  // BUKAN fitur Lowongan di modul Jasa (itu [HIDDEN-FITUR]).
+  JenisInfo('lowongan', 'Lowongan Kerja', Icons.work_outline, Color(0xFF1565C0),
+      'Info lowongan kerja lengkap dengan gambar dan kontak untuk melamar.', 'ketenagakerjaan', 14,
+      'Lowongan Operator Produksi di PT [Nama Perusahaan]',
+      'Dibuka lowongan operator produksi, jumlah 5 orang. Syarat: pendidikan minimal SMA/SMK, usia maksimal 30 tahun, sehat jasmani, bersedia kerja shift. Kirim lamaran dan CV ke kontak di bawah paling lambat batas melamar.',
+      ekstra: [
+        EkstraField('perusahaan', 'Nama perusahaan / usaha', 'Contoh: PT Maju Jaya', Icons.business_outlined),
+        EkstraField('posisi', 'Posisi yang dibuka', 'Contoh: Operator Produksi (5 orang)', Icons.badge_outlined),
+        EkstraField('gaji', 'Gaji (opsional)', 'Contoh: Rp 3.500.000 - Rp 4.500.000', Icons.payments_outlined),
+        EkstraField('batas', 'Batas melamar', 'Contoh: 30 Desember 2026', Icons.event_outlined),
+        EkstraField('wa', 'WhatsApp / No. telepon', 'Contoh: 0812xxxxxxx', Icons.phone_outlined),
+        EkstraField('email', 'Email (opsional)', 'Contoh: hrd@perusahaan.com', Icons.email_outlined),
+      ],
+      fotoBantu: 'Tambahkan gambar atau poster lowongan agar jelas.'),
   JenisInfo('polling_mini', 'Tanya Cepat', Icons.poll_outlined, Color(0xFF3949AB),
       'Satu pertanyaan cepat, warga langsung memilih.', 'pengumuman', 7,
       'Kerja bakti enaknya hari apa?',
@@ -267,7 +336,9 @@ class EkstraInfo extends StatelessWidget {
     final j = jenisDari(n.jenis);
     final rows = <Widget>[];
     for (final f in j.ekstra) {
-      final v = n.ekstra[f.key];
+      dynamic v = n.ekstra[f.key];
+      if (v is List && v.isNotEmpty) v = v.map((e) => '$e').join(' • ');
+      if (v is String && kolomRupiah.contains(f.key)) v = rapikanRupiah(v);
       if (v is String && v.trim().isNotEmpty) {
         rows.add(Padding(
           padding: const EdgeInsets.only(top: 4),
