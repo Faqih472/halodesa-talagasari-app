@@ -1,3 +1,5 @@
+// [HIDDEN-FITUR] SELURUH FILE INI = Jasa (cari jasa, butuh pekerja, lowongan jasa). Bukan bagian skripsi (aplikasi lanjutan).
+// Hanya tampil setelah usap ke atas 2x di navbar. Lihat lib/core/feature_flags.dart
 // ============================================================
 // jasa_view.dart — Fitur JASA LOKAL (lengkap)
 //   TabJasaView        : cari jasa (peta + daftar, cari, filter, urut)
@@ -74,6 +76,7 @@ Future<void> _bukaChat(
           otherUid: uid,
           namaLawan: room.namaLawan(me.uid),
           fotoLawan: room.fotoLawan(me.uid),
+          konteks: 'layanan', // [HIDDEN-FITUR] chat jasa
         ));
   } catch (e) {
     showSnack(false, '', 'Tidak dapat membuka obrolan: $e');
