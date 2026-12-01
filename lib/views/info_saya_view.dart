@@ -17,6 +17,7 @@ import '../core/core.dart';
 import '../core/models.dart';
 import '../core/ui_helpers.dart';
 import 'info_form_view.dart' show showFormInformasi;
+import 'info_jenis.dart' show jenisDari, kolomRupiah, rapikanRupiah;
 import 'info_sosial.dart' show GaleriFoto;
 
 String _labelStatus(NewsModel n) {
@@ -329,6 +330,8 @@ class RevisiInfoTab extends StatelessWidget {
         'lat': r['lat'] ?? 0,
         'lng': r['lng'] ?? 0,
         'lokasi_nama': r['lokasi_nama'] ?? '',
+        if (r['ekstra'] is Map) 'ekstra': r['ekstra'],
+        if (r['tema'] != null) 'tema': r['tema'],
         'edited_at': Timestamp.now(),
         'edited_by': me.uid,
         'revisi': FieldValue.delete(),
@@ -394,6 +397,17 @@ class RevisiInfoTab extends StatelessWidget {
     } catch (_) {
       showSnack(false, '', 'Gagal menolak. Kategori sensitif hanya dapat diputuskan Kepala Desa.');
     }
+  }
+
+  String _tglRevisi(DateTime? d) => d == null ? '-' : AppUtils.formatTanggal(d);
+
+  String _nilaiEkstra(String key, Map<String, dynamic> m) {
+    dynamic v = m[key];
+    if (v is List) v = v.map((e) => '$e').join(' • ');
+    var t = '${v ?? ''}'.trim();
+    if (t.isEmpty) return '-';
+    if (kolomRupiah.contains(key)) t = rapikanRupiah(t);
+    return t;
   }
 
   Widget _banding(String label, String sebelum, String sesudah) {
@@ -481,6 +495,12 @@ class RevisiInfoTab extends StatelessWidget {
                 _banding('Kategori', NewsModel.labelKategori(n.kategori), NewsModel.labelKategori(katBaru)),
                 _banding('Jumlah foto', '${n.semuaFoto.length}', '${fotoBaru.length}'),
                 _banding('Lokasi', n.lokasiNama.isEmpty ? '-' : n.lokasiNama, lokBaru.isEmpty ? '-' : lokBaru),
+                _banding('Masa tayang', _tglRevisi(n.berlakuSampai), _tglRevisi((r['berlaku_sampai'] as Timestamp?)?.toDate())),
+                if ('${r['tema'] ?? n.tema}' != n.tema)
+                  _banding('Warna kartu', n.tema.isEmpty ? 'Otomatis' : n.tema, '${r['tema']}'.isEmpty ? 'Otomatis' : '${r['tema']}'),
+                // Semua kolom tambahan sesuai jenis (harga, nomor, waktu, tempat, dll.)
+                for (final f in jenisDari(n.jenis).ekstra)
+                  _banding(f.label.split('(').first.trim(), _nilaiEkstra(f.key, n.ekstra), _nilaiEkstra(f.key, r['ekstra'] is Map ? Map<String, dynamic>.from(r['ekstra'] as Map) : n.ekstra)),
                 if (fotoBaru.isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 8), child: GaleriFoto(foto: fotoBaru)),
                 const SizedBox(height: 8),
