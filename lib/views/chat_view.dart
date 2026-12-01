@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/chat_controller.dart';
 import '../core/core.dart';
+import '../core/feature_flags.dart';
 import 'moderasi_view.dart';
 import '../core/ui_helpers.dart' show showSnack;
 import '../core/models.dart';
@@ -77,7 +78,7 @@ class ChatListView extends StatelessWidget {
     return Obx(() {
       final me = authCtrl.currentUser.value;
       final Color primaryColor = AppTheme.primaryColor(authCtrl.role);
-      final list = chatCtrl.daftarChat;
+      final list = chatCtrl.daftarChatTampil;
 
       return Scaffold(
         appBar: AppBar(
@@ -90,8 +91,9 @@ class ChatListView extends StatelessWidget {
                 ? EmptyState(
                     icon: Icons.chat_bubble_outline,
                     title: 'Belum ada percakapan',
-                    subtitle:
-                        'Buka menu Jasa, pilih penyedia jasa, lalu tekan "Mulai Chat" untuk bernegosiasi langsung.',
+                    subtitle: FiturLanjutan.aktif
+                        ? 'Buka menu Jasa, pilih penyedia jasa, lalu tekan "Mulai Chat" untuk bernegosiasi langsung.'
+                        : 'Buka profil warga dari komentar atau postingan, lalu tekan "Chat Pribadi".',
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.symmetric(vertical: 6),
@@ -125,6 +127,7 @@ class ChatListView extends StatelessWidget {
             otherUid: room.uidLawan(myUid),
             namaLawan: nama,
             fotoLawan: foto,
+            konteks: room.konteks,
           )),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -223,6 +226,7 @@ class ChatRoomView extends StatefulWidget {
   final String otherUid;
   final String namaLawan;
   final String fotoLawan;
+  final String konteks; // 'pribadi' | 'layanan' ([HIDDEN-FITUR])
 
   const ChatRoomView({
     super.key,
@@ -230,6 +234,7 @@ class ChatRoomView extends StatefulWidget {
     required this.otherUid,
     required this.namaLawan,
     this.fotoLawan = '',
+    this.konteks = 'pribadi',
   });
 
   @override
@@ -265,7 +270,8 @@ class _ChatRoomViewState extends State<ChatRoomView> {
     final teks = _inputCtrl.text;
     if (teks.trim().isEmpty) return;
     _inputCtrl.clear();
-    await _chatCtrl.kirimPesan(widget.roomId, teks, otherUid: widget.otherUid);
+    await _chatCtrl.kirimPesan(widget.roomId, teks,
+        otherUid: widget.otherUid, konteks: widget.konteks);
     if (_scrollCtrl.hasClients) {
       _scrollCtrl.animateTo(
         0,
@@ -473,6 +479,33 @@ class _ChatRoomViewState extends State<ChatRoomView> {
                 showSnack(true, 'Pesan disalin.', '');
               },
             ),
+            if (saya)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text('Hapus pesan',
+                    style: TextStyle(color: Colors.red)),
+                onTap: () async {
+                  Get.back();
+                  final ok = await Get.dialog<bool>(AlertDialog(
+                    title: const Text('Hapus pesan?'),
+                    content: const Text(
+                        'Pesan akan dihapus untuk kedua pihak dan tidak bisa dikembalikan.'),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Get.back(result: false),
+                          child: const Text('Batal')),
+                      TextButton(
+                          onPressed: () => Get.back(result: true),
+                          child: const Text('Hapus',
+                              style: TextStyle(color: Colors.red))),
+                    ],
+                  ));
+                  if (ok == true) {
+                    await Get.find<ChatController>()
+                        .hapusPesan(widget.roomId, m.id);
+                  }
+                },
+              ),
             if (!saya)
               ListTile(
                 leading: const Icon(Icons.flag_outlined, color: Colors.red),
