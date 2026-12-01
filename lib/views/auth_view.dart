@@ -56,6 +56,9 @@ class _AuthViewState extends State<AuthView> {
   final FocusNode _passwordFocus = FocusNode();
   String? _bukaUid; // uid bubble yang sedang dibuka (spinner)
 
+  // Gerbang awal: logo kampus besar. Ketuk layar untuk masuk ke halaman login.
+  bool _gerbang = true;
+
   @override
   void initState() {
     super.initState();
@@ -226,6 +229,82 @@ class _AuthViewState extends State<AuthView> {
   // ─────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 450),
+      switchInCurve: Curves.easeOut,
+      child: _gerbang
+          ? KeyedSubtree(key: const ValueKey('gerbang'), child: _buildGerbang())
+          : KeyedSubtree(key: const ValueKey('login'), child: _buildHalamanLogin()),
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────
+  // GERBANG: logo kampus besar + kredit pembuat. Ketuk → halaman login.
+  // Tanpa kotak/latar: logo transparan menyatu dengan halaman.
+  // ─────────────────────────────────────────────────────────
+  Widget _buildGerbang() {
+    return Scaffold(
+      backgroundColor: AppTheme.background,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _gerbang = false),
+        child: SafeArea(
+          child: SizedBox.expand(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Spacer(flex: 3),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.85, end: 1.0),
+                  duration: const Duration(milliseconds: 800),
+                  curve: Curves.easeOutBack,
+                  builder: (context, v, child) => Opacity(
+                      opacity: v.clamp(0.0, 1.0),
+                      child: Transform.scale(scale: v, child: child)),
+                  child: Image.asset('assets/logo_mahasiswa.png',
+                      width: 230, height: 230, fit: BoxFit.contain),
+                ),
+                const SizedBox(height: 26),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Column(children: [
+                    Text('Dibuat oleh Mahasiswa',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary)),
+                    const SizedBox(height: 4),
+                    Text('Institut Teknologi dan Bisnis\nBina Sarana Global',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 14,
+                            height: 1.35,
+                            color: AppTheme.textSecondary)),
+                  ]),
+                ),
+                const Spacer(flex: 3),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.3, end: 1.0),
+                  duration: const Duration(milliseconds: 1100),
+                  curve: Curves.easeInOut,
+                  builder: (context, v, child) => Opacity(opacity: v, child: child),
+                  child: Text('Ketuk untuk masuk',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          letterSpacing: 0.6,
+                          color: AppTheme.textSecondary)),
+                ),
+                const SizedBox(height: 34),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHalamanLogin() {
     return Scaffold(
       backgroundColor: AppTheme.background,
       body: SafeArea(
@@ -252,54 +331,17 @@ class _AuthViewState extends State<AuthView> {
   }
 
   // ─────────────────────────────────────────────────────────
-  // WIDGET: Kredit pembuat — logo kampus + teks jadi satu blok rapi
-  // ─────────────────────────────────────────────────────────
-  Widget _buildKreditMahasiswa() {
-    // Tanpa kotak/latar (transparan). Logo kecil dan menempel ke teks.
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Image.asset('assets/logo_mahasiswa.png',
-            width: 26, height: 26, fit: BoxFit.contain),
-        const SizedBox(width: 5),
-        Flexible(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Dibuat oleh Mahasiswa',
-                  style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
-                      color: Colors.white.withOpacity(0.92))),
-              Text('Institut Teknologi dan Bisnis Bina Sarana Global',
-                  style: TextStyle(
-                      fontSize: 10,
-                      height: 1.25,
-                      color: Colors.white.withOpacity(0.8))),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────
   // WIDGET: Header dengan lingkaran dekoratif + logo animasi
   // ─────────────────────────────────────────────────────────
   Widget _buildHeader() {
     return MotifHeader(
       role: 'warga',
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 40),
+      padding: const EdgeInsets.fromLTRB(24, 30, 24, 40),
       child: SizedBox(
         width: double.infinity,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _buildKreditMahasiswa(),
-            const SizedBox(height: 16),
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0.6, end: 1.0),
               duration: const Duration(milliseconds: 700),

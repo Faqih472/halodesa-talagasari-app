@@ -29,6 +29,7 @@ import 'profile_view.dart';
 import 'stats_view.dart';
 import 'info_saya_view.dart' show InfoSayaView;
 import 'info_jenis.dart';
+import '../core/tipe_info.dart';
 import 'agenda_view.dart' show AgendaListView;
 import 'village_view.dart';
 import 'letter_view.dart';
@@ -368,7 +369,15 @@ class TabHomeView extends StatelessWidget {
       final String role = user?.role ?? 'warga';
       final Color primaryColor = AppTheme.primaryColor(role);
 
-      return Scaffold(
+      // Back saat daftar info tampil → kembali ke tabel pilihan (bukan keluar).
+      final bool dimenu = _filterAktif(dataCtrl) == 'menu';
+      final bool tabBeranda = Get.find<MainController>().currentIndex.value == 0;
+      return PopScope(
+        canPop: dimenu || !tabBeranda,
+        onPopInvoked: (didPop) {
+          if (!didPop) dataCtrl.setFilter('menu');
+        },
+        child: Scaffold(
         appBar: AppBar(
           backgroundColor: primaryColor,
           title: Row(
@@ -415,8 +424,11 @@ class TabHomeView extends StatelessWidget {
               SliverToBoxAdapter(
                   child: _buildWelcomeBanner(
                       user?.panggilan ?? '', role, primaryColor)),
+              // Banner & strip duka hanya di tampilan "Semua Info" (HIDDEN-FITUR).
+              // Mode skripsi: Beranda tidak menampilkan info acak, hanya tabel pilihan.
               SliverToBoxAdapter(
                 child: Obx(() {
+                  if (_filterAktif(dataCtrl) != 'semua') return const SizedBox.shrink();
                   final ban = dataCtrl.publishedNews.where((n) => n.banner && n.jenis != 'duka').take(5).toList();
                   final duka = dataCtrl.publishedNews
                       .where((n) =>
@@ -434,9 +446,15 @@ class TabHomeView extends StatelessWidget {
                   child: Obx(() => Get.find<MainController>().fiturTerbuka.value
                       ? const LayananDesaSection()
                       : const SizedBox.shrink())),
+              // Tabel pilihan (awal) atau bar "kembali" saat info ditampilkan
               SliverToBoxAdapter(
-                  child: _buildFilterChips(dataCtrl, primaryColor)),
+                  child: Obx(() => _filterAktif(dataCtrl) == 'menu'
+                      ? _buildTabelPilihan(dataCtrl, primaryColor)
+                      : _buildBarFilter(dataCtrl, primaryColor))),
               Obx(() {
+                if (_filterAktif(dataCtrl) == 'menu') {
+                  return const SliverToBoxAdapter(child: SizedBox.shrink());
+                }
                 if (dataCtrl.isLoadingNews.value) {
                   return SliverList(
                     delegate: SliverChildBuilderDelegate(
@@ -466,7 +484,7 @@ class TabHomeView extends StatelessWidget {
             ],
           ),
         ),
-      );
+      ));
     });
   }
 
@@ -575,107 +593,126 @@ class TabHomeView extends StatelessWidget {
     );
   }
 
-  // Filter Beranda: 4 tombol tetap (tanpa geser samping).
-  // Info Saya | Semua Info | Tersimpan | Info Lainnya (pilih jenis/kategori).
-  Widget _buildFilterChips(DataController dataCtrl, Color primaryColor) {
-    return Container(
-      color: AppTheme.surface,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      child: Obx(() {
-        final String f = dataCtrl.filterKategori.value;
-        final bool semua = f == 'semua';
-        final bool simpan = f == 'tersimpan';
-        final bool lain = !semua && !simpan;
-        Widget tab(IconData ikon, String label, bool aktif, VoidCallback onTap) {
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: InkWell(
-                onTap: onTap,
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-                  decoration: BoxDecoration(
-                    color: aktif ? primaryColor.withOpacity(0.14) : AppTheme.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                        color: aktif ? primaryColor : Colors.grey.shade300,
-                        width: aktif ? 1.5 : 1),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(ikon,
-                          size: 18,
-                          color: aktif ? primaryColor : AppTheme.textSecondary),
-                      const SizedBox(height: 3),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(label,
-                            maxLines: 1,
-                            style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: aktif ? FontWeight.w700 : FontWeight.w500,
-                                color: aktif ? primaryColor : AppTheme.textSecondary)),
-                      ),
-                    ],
-                  ),
+  // Filter yang berlaku. "Semua Info" hanya sah di mode lanjutan (HIDDEN-FITUR);
+  // di mode skripsi nilainya dianggap 'menu' supaya tidak ada info acak.
+  String _filterAktif(DataController dataCtrl) {
+    final String f = dataCtrl.filterKategori.value;
+    if (f == 'semua' && !FiturLanjutan.aktif) return 'menu';
+    return f;
+  }
+
+  // TABEL PILIHAN (tampilan awal Beranda):
+  //   Info Saya | Jenis Info & Kategori | Tersimpan | [HIDDEN-FITUR] Semua Info
+  Widget _buildTabelPilihan(DataController dataCtrl, Color primaryColor) {
+    Widget baris(IconData ikon, String judul, String sub, VoidCallback onTap) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: primaryColor.withOpacity(0.28)),
+            ),
+            child: Row(children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: primaryColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(ikon, color: primaryColor, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(judul,
+                        style: const TextStyle(
+                            fontSize: 15.5, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(sub,
+                        style: TextStyle(
+                            fontSize: 12, height: 1.3, color: AppTheme.textSecondary)),
+                  ],
                 ),
               ),
-            ),
-          );
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              tab(Icons.person_outline, 'Info Saya', false,
-                  () => Get.to(() => const InfoSayaView())),
-              tab(Icons.dashboard_outlined, 'Semua Info', semua,
-                  () => dataCtrl.setFilter('semua')),
-              tab(Icons.bookmark_border, 'Tersimpan', simpan,
-                  () => dataCtrl.setFilter('tersimpan')),
-              tab(Icons.tune, 'Info Lainnya', lain,
-                  () => _bukaInfoLainnya(dataCtrl, primaryColor)),
+              Icon(Icons.chevron_right, color: AppTheme.textSecondary),
             ]),
-            if (lain)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(3, 8, 3, 0),
-                child: Row(children: [
-                  Icon(Icons.filter_alt_outlined, size: 15, color: primaryColor),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text('Menampilkan: ${_labelFilter(f)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: primaryColor)),
-                  ),
-                  InkWell(
-                    onTap: () => dataCtrl.setFilter('semua'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Row(children: [
-                        Text('Hapus filter',
-                            style: TextStyle(
-                                fontSize: 12, color: AppTheme.textSecondary)),
-                        const SizedBox(width: 2),
-                        Icon(Icons.close, size: 14, color: AppTheme.textSecondary),
-                      ]),
-                    ),
-                  ),
-                ]),
-              ),
-          ],
-        );
-      }),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Mau lihat info apa?',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          Text('Pilih salah satu, lalu info yang sudah tayang akan muncul.',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+          const SizedBox(height: 14),
+          baris(Icons.person_outline, 'Info Saya',
+              'Info yang pernah Anda ajukan dan statusnya',
+              () => Get.to(() => const InfoSayaView())),
+          baris(Icons.tune, 'Jenis Info',
+              'Pilih jenis info, misalnya Kehilangan, Kerja Bakti, Lowongan Kerja',
+              () => _bukaJenisInfo(dataCtrl)),
+          baris(Icons.bookmark_border, 'Tersimpan',
+              'Info yang Anda simpan',
+              () => dataCtrl.setFilter('tersimpan')),
+          // [HIDDEN-FITUR] Semua Info (semua jenis sekaligus)
+          HiddenFitur(
+            child: baris(Icons.dashboard_outlined, 'Semua Info',
+                'Seluruh info yang sudah tayang',
+                () => dataCtrl.setFilter('semua')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Bar di atas daftar info: kembali ke tabel pilihan + ganti jenis/kategori.
+  Widget _buildBarFilter(DataController dataCtrl, Color primaryColor) {
+    final String f = _filterAktif(dataCtrl);
+    final bool bisaGanti = f.startsWith('tipe:');
+    return Container(
+      color: AppTheme.surface,
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
+      child: Row(children: [
+        IconButton(
+          tooltip: 'Kembali ke pilihan info',
+          icon: Icon(Icons.arrow_back, color: primaryColor),
+          onPressed: () => dataCtrl.setFilter('menu'),
+        ),
+        Expanded(
+          child: Text(_labelFilter(f),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w700, color: primaryColor)),
+        ),
+        if (bisaGanti)
+          TextButton(
+            onPressed: () => _bukaJenisInfo(dataCtrl),
+            child: const Text('Ganti'),
+          ),
+      ]),
     );
   }
 
   String _labelFilter(String f) {
+    if (f == 'semua') return 'Semua Info';
+    if (f == 'tersimpan') return 'Tersimpan';
+    if (f.startsWith('tipe:')) return tipeDariId(f.substring(5)).label;
     if (f.startsWith('jenis:')) return jenisDari(f.substring(6)).label;
     if (f.startsWith('grp:')) {
       final id = f.substring(4);
@@ -686,114 +723,21 @@ class TabHomeView extends StatelessWidget {
     return f;
   }
 
-  /// Bottom sheet "Info Lainnya": pilih jenis postingan atau kategori desa.
-  void _bukaInfoLainnya(DataController dataCtrl, Color primaryColor) {
-    void pilih(String nilai) {
-      dataCtrl.setFilter(nilai);
-      Get.back();
+  /// Pilih jenis info (satu daftar tunggal). Angka = jumlah info yang sedang tayang.
+  Future<void> _bukaJenisInfo(DataController dataCtrl) async {
+    final Map<String, int> jumlah = {for (final t in semuaTipe) t.id: 0};
+    for (final n in dataCtrl.publishedNews) {
+      final id = tipeDariNews(n).id;
+      jumlah[id] = (jumlah[id] ?? 0) + 1;
     }
-
-    Get.bottomSheet(
-      DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.72,
-        minChildSize: 0.4,
-        maxChildSize: 0.92,
-        builder: (ctx, scroll) => Container(
-          decoration: BoxDecoration(
-            color: AppTheme.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          ),
-          child: ListView(
-            controller: scroll,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(4)),
-                ),
-              ),
-              const SizedBox(height: 14),
-              const Text('Info Lainnya',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 2),
-              Text('Pilih tipe info yang ingin ditampilkan.',
-                  style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
-              const SizedBox(height: 16),
-              Text('JENIS POSTINGAN',
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      letterSpacing: 1,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textSecondary)),
-              const SizedBox(height: 8),
-              GridView.count(
-                crossAxisCount: 3,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                childAspectRatio: 1.15,
-                children: [
-                  for (final j in jenisInfo.where((j) => j.id != 'biasa'))
-                    InkWell(
-                      onTap: () => pilih('jenis:${j.id}'),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: j.warna.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: j.warna.withOpacity(0.3)),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(j.ikon, size: 24, color: j.warna),
-                            const SizedBox(height: 5),
-                            Text(j.label,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: j.warna)),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              Text('KATEGORI DESA',
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      letterSpacing: 1,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textSecondary)),
-              const SizedBox(height: 4),
-              for (final g in NewsModel.kelompokInfo)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(g['label'] as String,
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600)),
-                  trailing: const Icon(Icons.chevron_right, size: 20),
-                  onTap: () => pilih('grp:${g['id']}'),
-                ),
-            ],
-          ),
-        ),
-      ),
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    final String f = dataCtrl.filterKategori.value;
+    final t = await pilihTipeInfo(
+      sekarang: f.startsWith('tipe:') ? f.substring(5) : null,
+      jumlah: jumlah,
+      judul: 'Pilih jenis info',
+      sub: 'Angka di kanan = jumlah info yang sedang tayang.',
     );
+    if (t != null) dataCtrl.setFilter('tipe:${t.id}');
   }
 
   void _dialogPrioritas(NewsModel news) {

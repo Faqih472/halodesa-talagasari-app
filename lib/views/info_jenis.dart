@@ -15,6 +15,7 @@ import 'package:get/get.dart';
 import '../controllers/auth_controller.dart';
 import '../core/core.dart';
 import '../core/models.dart';
+import '../core/tipe_info.dart';
 import '../core/ui_helpers.dart';
 
 
@@ -326,6 +327,153 @@ class BadgePrioritas extends StatelessWidget {
       ),
     );
   }
+}
+
+// ─────────────────────────────────────────────────────────────
+// PEMILIH JENIS INFO (satu daftar tunggal, dikelompokkan)
+// Dipakai di form (Ajukan/Buat Info) dan di Beranda (tabel pilihan).
+// ─────────────────────────────────────────────────────────────
+const Map<String, Color> _warnaKelompokTipe = {
+  'kabar': Color(0xFF2E7D32),
+  'kegiatan': Color(0xFF6A1B9A),
+  'sosial': Color(0xFFD81B60),
+  'aman': Color(0xFFE65100),
+  'ekonomi': Color(0xFF1565C0),
+  'didik': Color(0xFF00838F),
+};
+
+const Map<String, IconData> _ikonKelompokTipe = {
+  'kabar': Icons.campaign_outlined,
+  'kegiatan': Icons.event_outlined,
+  'sosial': Icons.volunteer_activism_outlined,
+  'aman': Icons.shield_outlined,
+  'ekonomi': Icons.storefront_outlined,
+  'didik': Icons.school_outlined,
+};
+
+Color warnaTipe(TipeInfo t) => t.jenis != 'biasa'
+    ? jenisDari(t.jenis).warna
+    : (_warnaKelompokTipe[t.kelompok] ?? const Color(0xFF2E7D32));
+
+IconData ikonTipe(TipeInfo t) => t.jenis != 'biasa'
+    ? jenisDari(t.jenis).ikon
+    : (_ikonKelompokTipe[t.kelompok] ?? Icons.article_outlined);
+
+/// Contoh judul + isi untuk sebuah jenis info.
+(String, String) contohTipe(TipeInfo t) {
+  if (t.jenis != 'biasa') {
+    final j = jenisDari(t.jenis);
+    return (j.contohJudul, j.contohIsi);
+  }
+  return contohKategori[t.kategori] ??
+      (jenisInfo.first.contohJudul, jenisInfo.first.contohIsi);
+}
+
+/// Bottom sheet pilih jenis info. [jumlah] (opsional) menampilkan banyaknya
+/// info yang sedang tayang per jenis (dipakai di Beranda).
+Future<TipeInfo?> pilihTipeInfo({
+  String? sekarang,
+  bool staf = false,
+  Map<String, int>? jumlah,
+  String judul = 'Pilih jenis info',
+  String sub = 'Pilih yang paling sesuai. Tiap pilihan sudah jelas peruntukannya.',
+}) {
+  return Get.bottomSheet<TipeInfo>(
+    Container(
+      height: Get.height * 0.88,
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(children: [
+        const SizedBox(height: 12),
+        Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+                color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(judul,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(sub,
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary))),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+            children: [
+              for (final g in kelompokTipe) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+                  child: Text(g.label,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                ),
+                for (final t in semuaTipe.where((t) => t.kelompok == g.id))
+                  Builder(builder: (_) {
+                    final w = warnaTipe(t);
+                    final pilih = t.id == sekarang;
+                    final int? n = jumlah?[t.id];
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      decoration: BoxDecoration(
+                        color: pilih ? w.withOpacity(0.10) : AppTheme.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: pilih ? w : Colors.grey.shade300),
+                      ),
+                      child: ListTile(
+                        dense: true,
+                        onTap: () => Get.back(result: t),
+                        leading: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                              color: w.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(10)),
+                          child: Icon(ikonTipe(t), size: 20, color: w),
+                        ),
+                        title: Text(
+                            AppUtils.labelKategoriForm(t.kategori, t.label, staf),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 13.5)),
+                        subtitle: Text(t.untuk, style: const TextStyle(fontSize: 11.5)),
+                        trailing: pilih
+                            ? Icon(Icons.check_circle, color: w)
+                            : (n != null
+                                ? Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                        color: n > 0
+                                            ? w.withOpacity(0.14)
+                                            : Colors.grey.shade200,
+                                        borderRadius: BorderRadius.circular(10)),
+                                    child: Text('$n',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: n > 0 ? w : Colors.grey.shade600)),
+                                  )
+                                : null),
+                      ),
+                    );
+                  }),
+              ],
+            ],
+          ),
+        ),
+      ]),
+    ),
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+  );
 }
 
 class PilihTemaInfo extends StatelessWidget {

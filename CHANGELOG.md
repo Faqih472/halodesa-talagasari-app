@@ -1,3 +1,15 @@
+## Jenis Info disatukan (tanpa Info Biasa dan Lainnya)
+- Dua pilihan yang tumpang tindih (Jenis Postingan dan Kategori Desa) digabung menjadi SATU daftar **Jenis Info**: 30 pilihan spesifik dalam 6 kelompok. "Info Biasa" dan "Lainnya (tulis kategori sendiri)" dihapus dari pilihan; tiap jenis punya nama dan peruntukan yang jelas (file baru `lib/core/tipe_info.dart`).
+- Form Ajukan/Buat Info: satu langkah "Pilih jenis info". Isian lain baru tampil setelah memilih. Kolom khusus (harga, kontak, waktu pemakaman, dst.), masa tayang awal, dan contoh mengikuti jenis otomatis.
+- Beranda: baris tabel "Jenis Info" membuka daftar tunggal dengan angka jumlah info tayang per jenis.
+- Data lama tetap terbaca (field `kategori` dan `jenis` tidak berubah). Info lama bertipe Info Biasa/kategori kustom dikelompokkan ke jenis terdekat saat disaring.
+
+## Gerbang logo kampus di login, Beranda berupa tabel pilihan
+- Login: layar awal berisi logo ITB Bina Sarana Global besar (transparan) + "Dibuat oleh Mahasiswa" + nama kampus. Ketuk layar untuk masuk ke halaman login. Kredit kecil di header login dihapus (sudah ada di gerbang).
+- Beranda: tidak lagi menampilkan info langsung. Tampilan awal berupa tabel pilihan: **Info Saya**, **Jenis Info & Kategori**, **Tersimpan**. Info baru muncul setelah memilih. Ada bar kembali (dan tombol back Android) ke tabel pilihan.
+- **Semua Info** tetap ada sebagai baris tabel, tetapi HIDDEN-FITUR (hanya mode lanjutan). Banner Beranda dan strip kabar duka juga hanya tampil di Semua Info.
+- Pilihan jenis kini menyertakan **Info Biasa** (sebelumnya hanya terjangkau lewat Semua Info).
+
 ## Tombol Contoh di Ajukan Info, tingkat kepentingan info
 - Ajukan Info / Buat Info: judul dan isi tidak lagi terisi otomatis. Tombol kecil transparan **Contoh** di bawah kolom Isi mengisikan contoh judul + isi sesuai jenis atau kategori yang dipilih terakhir (semua jenis dan semua kategori punya contoh). Bila sudah ada tulisan, ditanya dulu sebelum diganti.
 - Admin: pilihan **Tingkat kepentingan** (Biasa / Penting / Sangat Penting) di form buat/ubah info, di dialog Setujui & Publish, dan di menu titik tiga kartu Beranda. Info Penting tampil paling atas, lalu yang terbaru. Kartu diberi lencana PENTING / SANGAT PENTING. Perubahan tercatat di Log Keputusan.

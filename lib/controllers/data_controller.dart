@@ -12,6 +12,7 @@ import 'package:image/image.dart' as img;
 
 import '../core/core.dart';
 import '../core/models.dart';
+import '../core/tipe_info.dart';
 import 'auth_controller.dart';
 import '../views/info_sosial.dart' show InfoSimpan;
 import 'complaint_controller.dart';
@@ -43,13 +44,20 @@ class DataController extends GetxController {
   final RxBool isLoadingMyReq = false.obs;
   final RxBool isSubmitting = false.obs;
   final RxString errorMsg = ''.obs;
-  final RxString filterKategori = 'semua'.obs;
+  // 'menu' = tabel pilihan (awal, belum ada info ditampilkan)
+  // 'tersimpan' | 'jenis:xx' | 'grp:xx' = daftar info sesuai pilihan
+  // 'semua' = semua info (HIDDEN-FITUR, hanya mode lanjutan)
+  final RxString filterKategori = 'menu'.obs;
 
   @override
   void onInit() {
     super.onInit();
     fetchPublishedNews();
     fetchMyRequests();
+    // Logout → Beranda kembali ke tabel pilihan
+    ever(_authCtrl.currentUser, (u) {
+      if (u == null) filterKategori.value = 'menu';
+    });
   }
 
   // ─── FETCH: Published (semua user) ───────────────────────
@@ -739,10 +747,15 @@ class DataController extends GetxController {
 
   // ─── FILTER ───────────────────────────────────────────────
   List<NewsModel> get filteredNews {
+    if (filterKategori.value == 'menu') return const <NewsModel>[];
     if (filterKategori.value == 'semua') return publishedNews;
     if (filterKategori.value == 'tersimpan') {
       final ids = InfoSimpan.daftar.toList();
       return publishedNews.where((n) => ids.contains(n.id)).toList();
+    }
+    if (filterKategori.value.startsWith('tipe:')) {
+      final id = filterKategori.value.substring(5);
+      return publishedNews.where((n) => tipeDariNews(n).id == id).toList();
     }
     if (filterKategori.value.startsWith('jenis:')) {
       final j = filterKategori.value.substring(6);

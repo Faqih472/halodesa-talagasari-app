@@ -20,7 +20,7 @@ import '../controllers/data_controller.dart';
 import '../core/core.dart';
 import '../core/models.dart';
 import '../core/ui_helpers.dart';
-import 'info_sosial.dart' show pilihKategoriInfo;
+import '../core/tipe_info.dart';
 import 'info_jenis.dart';
 
 Future<void> showFormInformasi({NewsModel? edit}) async {
@@ -35,13 +35,11 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
   final alasanUbahCtrl = TextEditingController();
   final judulCtrl = TextEditingController(text: edit?.judul ?? '');
   final isiCtrl = TextEditingController(text: edit?.isi ?? '');
-  final bool awalKustom = (edit?.kategori ?? '').startsWith('custom:');
-  String kategori = awalKustom ? 'lainnya' : (edit?.kategori ?? 'pengumuman');
-  final kategoriKustomCtrl = TextEditingController(
-      text: awalKustom ? edit!.kategori.substring(7) : '');
-  String kategoriFinal() => kategori == 'lainnya'
-      ? AppUtils.kategoriKustom(kategoriKustomCtrl.text)
-      : kategori;
+  String kategori = edit?.kategori ?? 'pengumuman';
+  String kategoriFinal() => kategori; // ditentukan otomatis oleh jenis info
+  // Jenis info yang dipilih (satu pilihan, tanpa "Info Biasa"/"Lainnya").
+  // Pembuatan baru: kosong dulu, form baru tampil setelah memilih.
+  TipeInfo? tipe = edit != null ? tipeDariNews(edit) : null;
   DateTime? berlaku = edit?.berlakuSampai;
   bool simpanDraft = false;
   List<File> fotoBaru = [];
@@ -73,12 +71,15 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
   String contohIsiAktif = jenisInfo.first.contohIsi;
   int prioritas = edit?.prioritas ?? 0; // khusus Admin
 
-  void pilihJenis(JenisInfo j, void Function(void Function()) setSheet) {
+  void terapkanTipe(TipeInfo t, void Function(void Function()) setSheet) {
+    final j = jenisDari(t.jenis);
+    final c = contohTipe(t);
     setSheet(() {
-      jenis = j.id;
-      kategori = j.kategori;
-      contohJudulAktif = j.contohJudul;
-      contohIsiAktif = j.contohIsi;
+      tipe = t;
+      jenis = t.jenis;
+      kategori = t.kategori;
+      contohJudulAktif = c.$1;
+      contohIsiAktif = c.$2;
       berlaku = DateTime.now().add(Duration(days: j.hari));
       berlaku = DateTime(berlaku!.year, berlaku!.month, berlaku!.day, 23, 59);
     });
@@ -102,9 +103,10 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
         ]),
       );
 
-  if (modeEdit) {
-    contohJudulAktif = jenisDari(jenis).contohJudul;
-    contohIsiAktif = jenisDari(jenis).contohIsi;
+  if (tipe != null) {
+    final c = contohTipe(tipe!);
+    contohJudulAktif = c.$1;
+    contohIsiAktif = c.$2;
   }
 
   // Isi kolom judul + isi dengan contoh. Bila sudah ada tulisan sendiri, tanya dulu.
@@ -205,66 +207,68 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                     style: TextStyle(
                         fontSize: 12, color: AppTheme.textSecondary),
                   ),
-                  if (!modeEdit) ...[
-                    bag(1, 'Pilih jenis info', 'Ketuk satu jenis info.', primary),
-                    PilihJenisInfo(terpilih: jenis, onPilih: (j) => pilihJenis(j, setSheet)),
-                  ],
-                  bag(modeEdit ? 1 : 2, 'Kategori', 'Terisi otomatis sesuai jenis. Boleh diganti.', primary),
+                  bag(1, 'Pilih jenis info',
+                      modeEdit
+                          ? 'Jenis info hanya bisa diganti ke jenis yang isiannya sama.'
+                          : 'Pilih yang paling sesuai dengan info Anda.',
+                      primary),
                   InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                     onTap: () async {
-                      final v = await pilihKategoriInfo(kategori, staf);
-                      if (v != null) {
-                        setSheet(() {
-                          kategori = v;
-                          final c = contohKategori[v];
-                          if (c != null) {
-                            contohJudulAktif = c.$1;
-                            contohIsiAktif = c.$2;
-                          }
-                        });
+                      final t = await pilihTipeInfo(sekarang: tipe?.id, staf: staf);
+                      if (t == null) return;
+                      if (modeEdit && t.jenis != jenis) {
+                        showSnack(false, '',
+                            'Jenis itu memakai isian berbeda. Buat info baru bila ingin jenis tersebut.');
+                        return;
                       }
+                      terapkanTipe(t, setSheet);
                     },
-                    child: InputDecorator(
-                      decoration: const InputDecoration(
-                        labelText: 'Jenis informasi (ketuk untuk memilih)',
-                        prefixIcon: Icon(Icons.category_outlined),
-                        suffixIcon: Icon(Icons.arrow_drop_down),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: (tipe == null ? primary : warnaTipe(tipe!)).withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                            color: tipe == null ? primary : warnaTipe(tipe!),
+                            width: tipe == null ? 1.5 : 1),
                       ),
-                      child: Text(
-                          AppUtils.labelKategoriForm(
-                              kategori,
-                              NewsModel.labelKategori(kategori),
-                              staf),
-                          style: const TextStyle(fontSize: 14.5)),
+                      child: Row(children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: (tipe == null ? primary : warnaTipe(tipe!)).withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(tipe == null ? Icons.touch_app_outlined : ikonTipe(tipe!),
+                              color: tipe == null ? primary : warnaTipe(tipe!)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                    tipe == null
+                                        ? 'Ketuk untuk memilih jenis info'
+                                        : AppUtils.labelKategoriForm(
+                                            tipe!.kategori, tipe!.label, staf),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800, fontSize: 14.5)),
+                                Text(
+                                    tipe == null
+                                        ? 'Contoh: Kehilangan, Kerja Bakti, Lowongan Kerja'
+                                        : tipe!.untuk,
+                                    style: TextStyle(
+                                        fontSize: 11.5, color: AppTheme.textSecondary)),
+                              ]),
+                        ),
+                        const Icon(Icons.expand_more),
+                      ]),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, left: 4),
-                    child: Text(
-                        NewsModel.kelompokInfo
-                            .expand((g) => g['isi'] as List)
-                            .firstWhere((k) => k['value'] == kategori,
-                                orElse: () => {'contoh': ''})['contoh']
-                            .toString(),
-                        style: TextStyle(
-                            fontSize: 11.5, color: AppTheme.textSecondary)),
-                  ),
-                  if (kategori == 'lainnya') ...[
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: kategoriKustomCtrl,
-                      maxLength: 30,
-                      validator: (v) => (v == null || v.trim().length < 3)
-                          ? 'Tulis nama kategori minimal 3 huruf'
-                          : null,
-                      decoration: const InputDecoration(
-                        labelText: 'Nama kategori sendiri',
-                        hintText: 'Contoh: Pemasangan Wifi',
-                        prefixIcon: Icon(Icons.edit_outlined),
-                      ),
-                    ),
-                  ],
+                  if (tipe != null) ...[
                   if (staf && sensitif && role != 'kades') ...[
                     const SizedBox(height: 8),
                     Container(
@@ -290,7 +294,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                       ),
                     ),
                   ],
-                  bag(modeEdit ? 2 : 3, 'Tulis infonya', modeEdit ? '' : 'Bingung menulisnya? Ketuk "Contoh" di bawah kolom isi.', primary),
+                  bag(2, 'Tulis infonya', modeEdit ? '' : 'Bingung menulisnya? Ketuk "Contoh" di bawah kolom isi.', primary),
                   TextFormField(
                     controller: judulCtrl,
                     validator: (v) =>
@@ -345,7 +349,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                           decoration: InputDecoration(labelText: f.label, hintText: f.hint, prefixIcon: Icon(f.ikon)),
                         ),
                       ),
-                  bag(modeEdit ? 3 : 4, 'Foto', jenisDari(jenis).fotoBantu ?? 'Opsional, sampai 3 foto.', primary),
+                  bag(3, 'Foto', jenisDari(jenis).fotoBantu ?? 'Opsional, sampai 3 foto.', primary),
                   FotoPicker(
                     maks: 3,
                     label: jenis == 'sebelum_sesudah'
@@ -360,16 +364,16 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                     },
                   ),
                   ...[
-                    bag(modeEdit ? 4 : 5, 'Warna kartu', 'Pilih warna supaya info Anda menarik perhatian. "Otomatis" mengikuti jenis.', primary),
+                    bag(4, 'Warna kartu', 'Pilih warna supaya info Anda menarik perhatian. "Otomatis" mengikuti jenis.', primary),
                     PilihTemaInfo(tema: tema, onPilih: (v) => setSheet(() => tema = v)),
                   ],
                   if (staf) ...[
-                    bag(modeEdit ? 5 : 6, 'Tingkat kepentingan',
+                    bag(5, 'Tingkat kepentingan',
                         'Info Penting dan Sangat Penting tampil paling atas di Beranda.', primary),
                     PilihPrioritasInfo(
                         nilai: prioritas, onPilih: (v) => setSheet(() => prioritas = v)),
                   ],
-                  bag(modeEdit ? (staf ? 6 : 5) : (staf ? 7 : 6), 'Lokasi dan masa tayang', 'Lokasi opsional. Masa tayang wajib.', primary),
+                  bag(staf ? 6 : 5, 'Lokasi dan masa tayang', 'Lokasi opsional. Masa tayang wajib.', primary),
                   SwitchListTile(
                     value: pakaiLokasi,
                     onChanged: (v) => setSheet(() => pakaiLokasi = v),
@@ -592,6 +596,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                               backgroundColor: primary),
                         ),
                       )),
+                  ],
                 ],
               ),
             ),
