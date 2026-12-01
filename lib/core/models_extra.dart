@@ -48,106 +48,6 @@ class ActivityModel {
 }
 
 // ─────────────────────────────────────────────
-// SOS  — sos/{id}
-// ─────────────────────────────────────────────
-class SosModel {
-  final String id;
-  final String uid;
-  final String nama;
-  final String peran; // 'warga' | 'admin' | 'kades'
-  final String telepon;
-  final double lat;
-  final double lng;
-  final String status; // 'baru' | 'diproses' | 'aman' | 'ditangani'
-  final DateTime createdAt;
-  final DateTime updatedAt;
-  final DateTime? posisiAt; // kapan titik GPS ini diambil
-  final double akurasi;
-  final String sumber; // 'gps' | 'terakhir' | 'tidak_ada'
-  final String jenis; // medis | kebakaran | kejahatan | kecelakaan | bencana | lainnya
-  final String keterangan;
-  final String foto;
-  final String petugas;
-  final String hasil; // hasil penanganan
-  final String catatan;
-  final DateTime? ditanganiAt;
-  final int rating; // 0 = belum menilai
-  final String ulasan;
-
-  SosModel({
-    required this.id,
-    required this.uid,
-    required this.nama,
-    this.peran = 'warga',
-    this.telepon = '',
-    required this.lat,
-    required this.lng,
-    this.status = 'baru',
-    required this.createdAt,
-    required this.updatedAt,
-    this.posisiAt,
-    this.akurasi = 0,
-    this.sumber = 'tidak_ada',
-    this.jenis = 'umum',
-    this.keterangan = '',
-    this.foto = '',
-    this.petugas = '',
-    this.hasil = '',
-    this.catatan = '',
-    this.ditanganiAt,
-    this.rating = 0,
-    this.ulasan = '',
-  });
-
-  bool get punyaLokasi => sumber != 'tidak_ada' && !(lat == 0 && lng == 0);
-  bool get aktif => status != 'ditangani';
-
-  static const Map<String, String> labelJenis = {
-    'umum': 'Darurat (belum dijelaskan)',
-    'medis': 'Medis / Sakit parah',
-    'kebakaran': 'Kebakaran',
-    'kejahatan': 'Kejahatan / Pencurian',
-    'kecelakaan': 'Kecelakaan',
-    'bencana': 'Bencana / Banjir',
-    'lainnya': 'Darurat lainnya',
-  };
-  static const List<String> opsiHasil = [
-    'Warga sudah ditolong / ditangani',
-    'Dirujuk ke pihak berwenang (polisi / ambulans / damkar)',
-    'Alarm palsu atau salah tekan',
-    'Warga tidak ditemukan / tidak bisa dihubungi',
-  ];
-
-  factory SosModel.fromFirestore(DocumentSnapshot doc) {
-    final d = doc.data() as Map<String, dynamic>;
-    return SosModel(
-      id: doc.id,
-      uid: d['uid'] ?? '',
-      nama: d['nama'] ?? '',
-      peran: d['peran'] ?? 'warga',
-      telepon: d['telepon'] ?? '',
-      lat: (d['lat'] ?? 0).toDouble(),
-      lng: (d['lng'] ?? 0).toDouble(),
-      status: d['status'] ?? 'baru',
-      createdAt: _ts(d['created_at']) ?? DateTime.now(),
-      updatedAt: _ts(d['updated_at']) ?? _ts(d['created_at']) ?? DateTime.now(),
-      posisiAt: _ts(d['posisi_at']),
-      akurasi: (d['akurasi'] ?? 0).toDouble(),
-      sumber: d['sumber'] ?? 'tidak_ada',
-      jenis: d['jenis'] ?? 'umum',
-      keterangan: d['keterangan'] ?? '',
-      foto: d['foto'] ?? '',
-      petugas: d['petugas'] ?? '',
-      hasil: d['hasil'] ?? '',
-      catatan: d['catatan'] ?? '',
-      ditanganiAt: _ts(d['ditangani_at']),
-      rating: ((d['rating'] ?? 0) as num).toInt(),
-      ulasan: d['ulasan'] ?? '',
-    );
-  }
-}
-
-// ─────────────────────────────────────────────
 // POLLING — polling/{id}, suara di polling/{id}/suara/{uid}
 // ─────────────────────────────────────────────
 class PollModel {
@@ -736,6 +636,21 @@ class AuditModel {
 
   bool get penolakan => aksi.startsWith('Menolak') || alasan.isNotEmpty;
 
+  /// Jenis log milik HIDDEN FITUR (Jasa, Lapak, Pengaduan, Surat, Suara
+  /// Warga, Agenda, SOS, lowongan Jasa). Hanya tampil saat mode lanjutan.
+  static const Set<String> tipeHidden = {
+    'jasa',
+    'lapak',
+    'lowongan',
+    'pengaduan',
+    'surat',
+    'polling',
+    'agenda',
+    'sos',
+  };
+
+  bool get hidden => tipeHidden.contains(targetTipe);
+
   IconData get ikon {
     switch (targetTipe) {
       case 'pengaduan':
@@ -832,7 +747,7 @@ class ServiceReportModel {
 
 // ─────────────────────────────────────────────
 // UMPAN BALIK / KRITIK & SARAN — umpan_balik/{id}
-// target: 'aplikasi' | 'admin' | 'kades'
+// target: 'aplikasi' | 'admin'
 //   • aplikasi → dibaca Admin & Kades
 //   • admin    → dibaca Kades (agar Admin tidak menilai dirinya sendiri)
 //   • kades    → dibaca Admin
@@ -882,8 +797,6 @@ class FeedbackModel {
     switch (t) {
       case 'admin':
         return 'Pelayanan Admin Desa';
-      case 'kades':
-        return 'Pelayanan Kepala Desa';
       default:
         return 'Aplikasi';
     }
@@ -893,8 +806,6 @@ class FeedbackModel {
     switch (t) {
       case 'admin':
         return Icons.admin_panel_settings_outlined;
-      case 'kades':
-        return Icons.account_balance_outlined;
       default:
         return Icons.phone_android_outlined;
     }
@@ -913,16 +824,9 @@ class FeedbackModel {
     ],
     'admin': [
       'Respons lambat',
-      'Pengajuan ditolak tanpa alasan jelas',
+      'Pengajuan info ditolak tanpa alasan jelas',
       'Kurang ramah / tidak sopan',
       'Informasi kurang jelas',
-      'Terindikasi pilih kasih / tidak adil',
-      'Pelayanan sudah baik',
-    ],
-    'kades': [
-      'Respons lambat',
-      'Laporan tidak ditindaklanjuti',
-      'Kurang transparan',
       'Terindikasi pilih kasih / tidak adil',
       'Pelayanan sudah baik',
     ],
