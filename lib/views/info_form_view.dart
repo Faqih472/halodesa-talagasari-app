@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart' show Marker;
 import 'package:get/get.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
+import '../core/feature_flags.dart';
 
 import '../controllers/auth_controller.dart';
 import '../controllers/data_controller.dart';
@@ -58,6 +59,14 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
     for (final j in jenisInfo)
       for (final f in j.ekstra) '${j.id}.${f.key}': TextEditingController(),
   };
+  // Mode ubah: isi kolom tambahan (harga, nomor, dll.) dengan data yang sudah ada
+  if (edit != null) {
+    edit.ekstra.forEach((k, v) {
+      final c = ekstraCtrl['${edit.jenis}.$k'];
+      if (c == null) return;
+      c.text = v is List ? v.map((e) => '$e').join('\n') : '$v';
+    });
+  }
   String contohJudulTerakhir = '';
   String contohIsiTerakhir = '';
 
@@ -299,13 +308,13 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                       alignLabelWithHint: true,
                     ),
                   ),
-                  if (!modeEdit)
-                    for (final f in jenisDari(jenis).ekstra)
+                  for (final f in jenisDari(jenis).ekstra)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: TextFormField(
                           controller: ekstraCtrl['$jenis.${f.key}'],
                           maxLines: f.baris,
+                          inputFormatters: kolomRupiah.contains(f.key) ? [RupiahInputFormatter()] : null,
                           decoration: InputDecoration(labelText: f.label, hintText: f.hint, prefixIcon: Icon(f.ikon)),
                         ),
                       ),
@@ -323,8 +332,8 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                       fotoLama = lama;
                     },
                   ),
-                  if (!modeEdit) ...[
-                    bag(5, 'Warna kartu', 'Pilih warna supaya info Anda menarik perhatian. "Otomatis" mengikuti jenis.', primary),
+                  ...[
+                    bag(modeEdit ? 5 : 5, 'Warna kartu', 'Pilih warna supaya info Anda menarik perhatian. "Otomatis" mengikuti jenis.', primary),
                     PilihTemaInfo(tema: tema, onPilih: (v) => setSheet(() => tema = v)),
                   ],
                   bag(modeEdit ? 4 : 6, 'Lokasi dan masa tayang', 'Lokasi opsional. Masa tayang wajib.', primary),
@@ -333,19 +342,27 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                     onChanged: (v) => setSheet(() => pakaiLokasi = v),
                     title: const Text('Tambahkan lokasi (opsional)',
                         style: TextStyle(fontSize: 14)),
-                    subtitle: const Text(
-                        'Untuk acara, kehilangan, atau kejadian di tempat tertentu. Tidak otomatis: Anda yang menentukan titiknya.',
-                        style: TextStyle(fontSize: 12)),
+                    subtitle: Text(
+                        FiturLanjutan.aktif
+                            ? 'Untuk acara, kehilangan, atau kejadian di tempat tertentu. Tidak otomatis: Anda yang menentukan titiknya.'
+                            : 'Untuk acara, kehilangan, atau kejadian di tempat tertentu. Tulis alamat atau nama tempatnya.',
+                        style: const TextStyle(fontSize: 12)),
                     contentPadding: EdgeInsets.zero,
                   ),
                   if (pakaiLokasi) ...[
                     BlokAlamatDesa(c: almtInfo, wajib: false),
                     const SizedBox(height: 10),
-                    PemilihPeta(
-                      titik: titikInfo,
-                      onChanged: (p) => titikInfo = p,
+                    // [HIDDEN-FITUR] Pemilih titik peta (OpenStreetMap).
+                    // Mode skripsi: lokasi cukup berupa teks alamat di atas.
+                    HiddenFitur(
+                      child: Column(children: [
+                        PemilihPeta(
+                          titik: titikInfo,
+                          onChanged: (p) => titikInfo = p,
+                        ),
+                        const SizedBox(height: 10),
+                      ]),
                     ),
-                    const SizedBox(height: 10),
                   ],
                   ExpiryPicker(
                     key: ValueKey('exp_${kategori}_${jenis}_${berlaku?.millisecondsSinceEpoch}'),
@@ -423,14 +440,14 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                                     }
                                   }
                                   final Map<String, dynamic> ek = {};
-                                  if (!modeEdit) {
+                                  {
                                     for (final f in jn.ekstra) {
                                       final t = (ekstraCtrl['$jenis.${f.key}']?.text ?? '').trim();
                                       if (t.isEmpty) continue;
                                       if (jenis == 'polling_mini' && f.key == 'opsi') {
                                         ek['opsi'] = t.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).take(4).toList();
                                       } else {
-                                        ek[f.key] = t;
+                                        ek[f.key] = kolomRupiah.contains(f.key) ? rapikanRupiah(t) : t;
                                       }
                                     }
                                     if (jenis == 'polling_mini' && ((ek['opsi'] as List?)?.length ?? 0) < 2) {
@@ -439,10 +456,12 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                                     }
                                   }
                                   final Map<String, dynamic> tambahan = modeEdit
-                                      ? const {}
+                                      ? {'tema': tema, 'ekstra': ek}
                                       : {'jenis': jenis, if (tema.isNotEmpty) 'tema': tema, if (ek.isNotEmpty) 'ekstra': ek};
-                                  final double? latI = pakaiLokasi ? titikInfo.latitude : null;
-                                  final double? lngI = pakaiLokasi ? titikInfo.longitude : null;
+                                  // Titik peta hanya disimpan di mode lanjutan; mode skripsi: teks saja.
+                                  final bool simpanTitik = pakaiLokasi && FiturLanjutan.aktif;
+                                  final double? latI = simpanTitik ? titikInfo.latitude : null;
+                                  final double? lngI = simpanTitik ? titikInfo.longitude : null;
                                   final String namaI = pakaiLokasi ? almtInfo.teks : '';
                                   bool ok;
                                   String pesan = 'Berhasil disimpan.';
@@ -463,6 +482,8 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                                       lat: latI,
                                       lng: lngI,
                                       lokasiNama: namaI,
+                                      ekstra: ek,
+                                      tema: tema,
                                     );
                                     pesan = 'Perubahan dikirim. Info lama tetap tayang sampai disetujui.';
                                   } else if (modeEdit) {
@@ -477,6 +498,8 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                                       lat: latI,
                                       lng: lngI,
                                       lokasiNama: namaI,
+                                      ekstra: ek,
+                                      tema: tema,
                                     );
                                     if (ok && dataCtrl.perluAccUlang) {
                                       pesan =
