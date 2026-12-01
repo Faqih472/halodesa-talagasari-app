@@ -1,3 +1,5 @@
+// [HIDDEN-FITUR] SELURUH FILE INI = usulan Suara Warga/Agenda. Bukan bagian skripsi (aplikasi lanjutan).
+// Hanya tampil setelah usap ke atas 2x di navbar. Lihat lib/core/feature_flags.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
