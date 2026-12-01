@@ -12,7 +12,8 @@ import 'package:flutter/material.dart' show Color, IconData, Icons;
 class UserModel {
   final String uid;
   final String nama;
-  final String namaPanggilan; // WAJIB salah satu kata dari nama asli
+  final String namaPanggilan; // tidak dipakai lagi (selalu nama lengkap)
+  final String nik; // NIK terverifikasi ('' = belum)
   final String email;
   final String role; // 'warga' | 'admin' | 'kades'
   final String nomorTelepon;
@@ -50,6 +51,7 @@ class UserModel {
     required this.uid,
     required this.nama,
     this.namaPanggilan = '',
+    this.nik = '',
     required this.email,
     required this.role,
     this.nomorTelepon = '',
@@ -81,7 +83,8 @@ class UserModel {
       nama: data['nama'] ?? '',
       namaPanggilan: data['nama_panggilan'] ?? '',
       email: data['email'] ?? '',
-      role: data['role'] ?? 'warga',
+      role: (data['role'] == 'kades' ? 'admin' : (data['role'] ?? 'warga')),
+      nik: data['nik'] ?? '',
       nomorTelepon: data['nomor_telepon'] ?? '',
       fotoUrl: data['foto_url'] ?? '',
       isPenyediaJasa: data['isPenyediaJasa'] ?? false,
@@ -108,7 +111,8 @@ class UserModel {
   Map<String, dynamic> toMap() {
     return {
       'nama': nama,
-      'nama_panggilan': panggilan,
+      'nama_panggilan': nama,
+      if (nik.isNotEmpty) 'nik': nik,
       'email': email,
       'role': role,
       'nomor_telepon': nomorTelepon,
@@ -141,14 +145,7 @@ class UserModel {
 
   /// Nama panggilan efektif: harus salah satu kata dari nama asli,
   /// kalau tidak valid / kosong → kata pertama nama asli.
-  String get panggilan {
-    final kata = kataNama;
-    if (kata.isEmpty) return '';
-    for (final k in kata) {
-      if (k.toLowerCase() == namaPanggilan.trim().toLowerCase()) return k;
-    }
-    return kata.first;
-  }
+  String get panggilan => nama.trim();
 
   /// Alamat sudah diisi?
   bool get punyaAlamat => alamatLengkap.trim().isNotEmpty;
@@ -187,6 +184,7 @@ class UserModel {
       uid: uid,
       nama: nama ?? this.nama,
       namaPanggilan: namaPanggilan,
+      nik: nik,
       email: email,
       role: role,
       nomorTelepon: nomorTelepon ?? this.nomorTelepon,
@@ -201,10 +199,10 @@ class UserModel {
   }
 
   /// Helper: cek apakah user adalah admin atau kades
-  bool get isStaff => role == 'admin' || role == 'kades';
+  bool get isStaff => role == 'admin';
 
   /// Helper: cek apakah user adalah kades
-  bool get isKades => role == 'kades';
+  bool get isKades => role == 'admin'; // role Kades dihapus; Admin memegang semua hak
 
   /// Helper: cek apakah user adalah admin
   bool get isAdmin => role == 'admin';
@@ -1278,6 +1276,7 @@ class ChatRoomModel {
   final DateTime? waktuTerakhir;
   final String idPengirimTerakhir;
   final Map<String, int> unreadCount;
+  final String konteks; // 'pribadi' | 'layanan' (jasa/lapak) -> layanan = [HIDDEN-FITUR]
 
   ChatRoomModel({
     required this.id,
@@ -1288,6 +1287,7 @@ class ChatRoomModel {
     this.waktuTerakhir,
     this.idPengirimTerakhir = '',
     this.unreadCount = const {},
+    this.konteks = 'pribadi',
   });
 
   factory ChatRoomModel.fromFirestore(DocumentSnapshot doc) {
@@ -1302,6 +1302,7 @@ class ChatRoomModel {
       idPengirimTerakhir: data['id_pengirim_terakhir'] ?? '',
       unreadCount: (data['unread_count'] as Map<String, dynamic>? ?? {})
           .map((k, v) => MapEntry(k, (v as num).toInt())),
+      konteks: data['konteks'] ?? 'pribadi',
     );
   }
 
@@ -1394,6 +1395,12 @@ class AppNotification {
         return Icons.receipt_long_outlined;
       case 'chat':
         return Icons.chat_bubble_outline;
+      case 'chat_layanan':
+        return Icons.forum_outlined;
+      case 'info_baru':
+        return Icons.newspaper_outlined;
+      case 'komentar':
+        return Icons.mode_comment_outlined;
       case 'sistem':
         return Icons.settings_outlined;
       case 'pengaduan':
@@ -1404,6 +1411,12 @@ class AppNotification {
         return Icons.description_outlined;
       case 'agenda':
         return Icons.event_outlined;
+      case 'lapak':
+        return Icons.storefront_outlined;
+      case 'polling':
+        return Icons.how_to_vote_outlined;
+      case 'lowongan':
+        return Icons.work_outline;
       case 'domisili':
         return Icons.home_work_outlined;
       default:
