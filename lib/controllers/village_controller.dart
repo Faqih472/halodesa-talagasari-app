@@ -1,7 +1,6 @@
 // ============================================================
 // village_controller.dart — Layanan desa lanjutan
 //   • AuditLog          : catatan keputusan Admin/Kades/RT
-//   • SosController     : tombol darurat + lokasi GPS
 //   • PollController    : polling / musyawarah online
 //   • AgendaController  : kalender agenda + konfirmasi hadir
 //   • LetterController  : surat online (Admin cek → Kades terbitkan)
@@ -77,7 +76,10 @@ Future<void> notifPeran(
   try {
     final snap = await FirebaseFirestore.instance
         .collection('users')
-        .where('role', whereIn: peran)
+        .where('role',
+            whereIn: peran.contains('admin') && !peran.contains('kades')
+                ? [...peran, 'kades'] // data lama: Kades kini = Admin
+                : peran)
         .get();
     final notif = Get.find<NotificationController>();
     final tujuan = snap.docs.where((d) => kecualiUid == null || d.id != kecualiUid).toList();
@@ -94,340 +96,6 @@ Future<void> notifPeran(
           .catchError((_) {})));
     }
   } catch (_) {}
-}
-
-// ─────────────────────────────────────────────────────────────
-// SOS
-// ─────────────────────────────────────────────────────────────
-class SosController extends GetxController {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final AuthController _authCtrl = Get.find<AuthController>();
-
-  final RxBool sending = false.obs;
-  final RxString errorMsg = ''.obs;
-  final RxnString sosAktifId = RxnString();
-  final RxString sumber = ''.obs; // 'gps' | 'terakhir' | 'tidak_ada'
-  StreamSubscription<Position>? _langgan;
-  DateTime _terakhirKirim = DateTime.fromMillisecondsSinceEpoch(0);
-  Timer? _batas;
-
-  /// Minta izin lokasi lebih awal (dipanggil saat halaman SOS dibuka).
-  Future<void> siapkanLokasi() async {
-    try {
-      var izin = await Geolocator.checkPermission();
-      if (izin == LocationPermission.denied) {
-        await Geolocator.requestPermission();
-      }
-    } catch (_) {}
-  }
-
-  /// Ambil titik GPS SEGAR (maks 8 detik). Posisi lama (>2 menit) tidak dipercaya.
-  Future<Position?> _ambilPosisi() async {
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        // Aplikasi tidak boleh menyalakan GPS sendiri; arahkan ke pengaturan.
-        Geolocator.openLocationSettings();
-        return null;
-      }
-      var izin = await Geolocator.checkPermission();
-      if (izin == LocationPermission.denied) {
-        izin = await Geolocator.requestPermission();
-      }
-      if (izin != LocationPermission.always && izin != LocationPermission.whileInUse) {
-        return null;
-      }
-      // akurasi sedang = cepat (jaringan + GPS), cocok untuk di dalam rumah
-      try {
-        return await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.medium,
-          timeLimit: const Duration(seconds: 10),
-        );
-      } catch (_) {}
-      // cadangan: titik terakhir yang diketahui HP (diberi tanda umurnya)
-      final last = await Geolocator.getLastKnownPosition();
-      if (last != null) return last;
-    } catch (_) {}
-    return null;
-  }
-
-  /// Kirim SOS. Wajib memilih [jenis]; keterangan dan foto opsional.
-  Future<bool> kirimSos({
-    String jenis = 'umum',
-    String keterangan = '',
-    File? foto,
-  }) async {
-    final user = _authCtrl.currentUser.value;
-    if (user == null) return false;
-    if (!SosModel.labelJenis.containsKey(jenis)) jenis = 'umum';
-    try {
-      sending.value = true;
-      errorMsg.value = '';
-      String fotoData = '';
-      if (foto != null) {
-        final enc = await ImageUtil.encode(foto);
-        if (enc == null) {
-          errorMsg.value = 'Foto terlalu besar, pilih foto lain atau kirim tanpa foto.';
-          return false;
-        }
-        fotoData = enc;
-      }
-      final pos = await _ambilPosisi();
-      final now = Timestamp.fromDate(DateTime.now());
-      final bool segar =
-          pos != null && DateTime.now().difference(pos.timestamp).inMinutes < 2;
-      final String src = pos == null ? 'tidak_ada' : (segar ? 'gps' : 'terakhir');
-      final ref = await _firestore.collection('sos').add({
-        'uid': user.uid,
-        'nama': user.nama,
-        'peran': user.role,
-        'telepon': user.nomorTelepon,
-        'jenis': jenis,
-        'keterangan': keterangan.trim(),
-        'foto': fotoData,
-        'lat': pos?.latitude ?? 0,
-        'lng': pos?.longitude ?? 0,
-        'akurasi': pos?.accuracy ?? 0,
-        'sumber': src,
-        'posisi_at': pos == null ? null : Timestamp.fromDate(pos.timestamp),
-        'status': 'baru',
-        'created_at': now,
-        'updated_at': now,
-      });
-      sosAktifId.value = ref.id;
-      sumber.value = src;
-
-      await notifPeran(
-        ['admin', 'kades'],
-        judul: '🚨 SOS: ${SosModel.labelJenis[jenis]}',
-        isi:
-            '${user.isStaff ? '${AppTheme.labelRole(user.role)} ' : ''}${user.nama} membutuhkan bantuan. Telp: ${user.nomorTelepon.isEmpty ? '-' : user.nomorTelepon}${pos == null ? ' (lokasi belum didapat)' : ''}',
-        tipe: 'sos',
-        targetId: ref.id,
-        kecualiUid: user.uid,
-      );
-      _lacak(ref.id);
-      if (!segar) _susulan(ref.id);
-      return true;
-    } catch (e) {
-      errorMsg.value = 'Gagal mengirim SOS: $e';
-      return false;
-    } finally {
-      sending.value = false;
-    }
-  }
-
-  /// Melengkapi SOS yang sudah terkirim (opsional): jenis, keterangan, foto.
-  Future<bool> lengkapi({String jenis = '', String keterangan = '', File? foto}) async {
-    final id = sosAktifId.value;
-    if (id == null) return false;
-    try {
-      final data = <String, dynamic>{};
-      if (SosModel.labelJenis.containsKey(jenis) && jenis != 'umum') data['jenis'] = jenis;
-      if (keterangan.trim().isNotEmpty) data['keterangan'] = keterangan.trim();
-      if (foto != null) {
-        final enc = await ImageUtil.encode(foto);
-        if (enc == null) {
-          errorMsg.value = 'Foto terlalu besar.';
-          return false;
-        }
-        data['foto'] = enc;
-      }
-      if (data.isEmpty) return true;
-      await _firestore.collection('sos').doc(id).update(data);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Bila titik awal belum segar, cari titik GPS akurat di latar lalu perbarui SOS.
-  Future<void> _susulan(String id) async {
-    try {
-      final p = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 45),
-      );
-      sumber.value = 'gps';
-      await _firestore.collection('sos').doc(id).update({
-        'lat': p.latitude,
-        'lng': p.longitude,
-        'akurasi': p.accuracy,
-        'sumber': 'gps',
-        'posisi_at': Timestamp.fromDate(p.timestamp),
-        'updated_at': Timestamp.fromDate(DateTime.now()),
-      });
-    } catch (_) {}
-  }
-
-  void _lacak(String id) {
-    _langgan?.cancel();
-    Future<void> kirimTitik(Position p) async {
-      if (DateTime.now().difference(_terakhirKirim).inSeconds < 6) return;
-      _terakhirKirim = DateTime.now();
-      sumber.value = 'gps';
-      try {
-        await _firestore.collection('sos').doc(id).update({
-          'lat': p.latitude,
-          'lng': p.longitude,
-          'akurasi': p.accuracy,
-          'sumber': 'gps',
-          'posisi_at': Timestamp.fromDate(p.timestamp),
-          'updated_at': Timestamp.fromDate(DateTime.now()),
-        });
-      } catch (_) {}
-    }
-
-    void mulaiPolos() {
-      try {
-        _langgan = Geolocator.getPositionStream(
-          locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high, distanceFilter: 3),
-        ).listen(kirimTitik, onError: (_) {});
-      } catch (_) {}
-    }
-
-    try {
-      final LocationSettings set = Platform.isAndroid
-          ? AndroidSettings(
-              accuracy: LocationAccuracy.high,
-              distanceFilter: 3,
-              intervalDuration: const Duration(seconds: 8),
-              foregroundNotificationConfig: const ForegroundNotificationConfig(
-                notificationTitle: 'SOS aktif',
-                notificationText: 'Lokasi Anda dibagikan ke petugas desa.',
-                enableWakeLock: true,
-              ),
-            )
-          : const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 3);
-      _langgan = Geolocator.getPositionStream(locationSettings: set).listen(
-        kirimTitik,
-        onError: (_) {
-          // layanan latar gagal (izin/manifest) -> pakai aliran biasa
-          _langgan?.cancel();
-          mulaiPolos();
-        },
-      );
-    } catch (_) {
-      mulaiPolos();
-    }
-    _batas?.cancel();
-    _batas = Timer(const Duration(hours: 2), berhentiLacak);
-  }
-
-  void berhentiLacak() {
-    _langgan?.cancel();
-    _langgan = null;
-    _batas?.cancel();
-  }
-
-  /// Warga menyatakan sudah aman: pelacakan berhenti (petugas tetap menutup kasus).
-  Future<void> sudahAman() async {
-    final id = sosAktifId.value;
-    berhentiLacak();
-    if (id == null) return;
-    try {
-      await _firestore.collection('sos').doc(id).update({
-        'status': 'aman',
-        'updated_at': Timestamp.fromDate(DateTime.now()),
-      });
-    } catch (_) {}
-  }
-
-  /// SOS milik saya (terbaru dulu), untuk melihat status & memberi penilaian.
-  Stream<List<SosModel>> streamSaya() {
-    final uid = _authCtrl.currentUser.value?.uid ?? '-';
-    return _firestore
-        .collection('sos')
-        .where('uid', isEqualTo: uid)
-        .limit(10)
-        .snapshots()
-        .map((s) {
-      final l = s.docs.map((d) => SosModel.fromFirestore(d)).toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return l;
-    });
-  }
-
-  Future<bool> beriNilai(SosModel s, int rating, String ulasan) async {
-    try {
-      await _firestore.collection('sos').doc(s.id).update({
-        'rating': rating,
-        'ulasan': ulasan.trim(),
-      });
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Stream<List<SosModel>> stream() {
-    return _firestore
-        .collection('sos')
-        .orderBy('created_at', descending: true)
-        .limit(50)
-        .snapshots()
-        .map((s) => s.docs.map((d) => SosModel.fromFirestore(d)).toList());
-  }
-
-  /// Petugas menyatakan sedang menangani / menuju lokasi.
-  Future<bool> mulaiTangani(SosModel s) async {
-    final u = _authCtrl.currentUser.value;
-    if (u == null) return false;
-    try {
-      await _firestore.collection('sos').doc(s.id).update({
-        'status': 'diproses',
-        'petugas': '${AppTheme.labelRole(u.role)} ${u.nama}',
-        'petugas_uid': u.uid,
-      });
-      await Get.find<NotificationController>().kirimKe(
-          uidTujuan: s.uid,
-          judul: 'Petugas menuju lokasi Anda',
-          isi: '${AppTheme.labelRole(u.role)} ${u.nama} menangani SOS Anda. Tetap tenang.',
-          tipe: 'sos',
-          targetId: s.id);
-      await AuditLog.catat(
-          aksi: 'SOS mulai ditangani',
-          targetTipe: 'sos',
-          targetId: s.id,
-          detail: s.nama);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Menutup kasus SOS: hasil dan catatan WAJIB agar tercatat serius.
-  Future<bool> selesaikan(SosModel s,
-      {required String hasil, required String catatan}) async {
-    final u = _authCtrl.currentUser.value;
-    if (u == null) return false;
-    try {
-      await _firestore.collection('sos').doc(s.id).update({
-        'status': 'ditangani',
-        'hasil': hasil,
-        'catatan': catatan.trim(),
-        'ditangani_oleh': u.uid,
-        'petugas': '${AppTheme.labelRole(u.role)} ${u.nama}',
-        'ditangani_at': Timestamp.fromDate(DateTime.now()),
-        'updated_at': Timestamp.fromDate(DateTime.now()),
-      });
-      await Get.find<NotificationController>().kirimKe(
-          uidTujuan: s.uid,
-          judul: 'SOS Anda sudah ditutup',
-          isi: '$hasil. Mohon beri penilaian di halaman SOS.',
-          tipe: 'sos',
-          targetId: s.id);
-      await AuditLog.catat(
-          aksi: 'SOS ditutup',
-          targetTipe: 'sos',
-          targetId: s.id,
-          detail: '${s.nama}: $hasil',
-          alasan: catatan.trim());
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -479,7 +147,7 @@ class PollController extends GetxController {
       await notifPeran(['warga'],
           judul: 'Polling Baru',
           isi: pertanyaan.trim(),
-          tipe: 'info',
+          tipe: 'polling',
           targetId: ref.id);
       return true;
     } catch (e) {
@@ -858,7 +526,7 @@ class LetterController extends GetxController {
         'dibatalkan_at': Timestamp.now(),
       });
       await fetchMine();
-      await notifPeran(l.status == 'pending_kades' ? ['admin', 'kades'] : ['admin'],
+      await notifPeran(['admin'],
           judul: 'Pengajuan surat dibatalkan',
           isi: '${u.nama}: ${LetterModel.labelJenis(l.jenis)}',
           tipe: 'surat',
@@ -890,9 +558,7 @@ class LetterController extends GetxController {
       final snap = await _firestore
           .collection('surat')
           .where('status',
-              whereIn: u.isAdmin
-                  ? ['menunggu_review', 'terbit']
-                  : ['pending_kades'])
+              whereIn: ['menunggu_review', 'pending_kades', 'terbit'])
           .get();
       antrian.value = _urut(snap.docs);
     } catch (e) {
@@ -903,7 +569,9 @@ class LetterController extends GetxController {
   }
 
   /// Admin: data sudah benar → teruskan ke Kades
-  Future<bool> teruskanKeKades(LetterModel l) async {
+  Future<bool> teruskanKeKades(LetterModel l) => terbitkan(l); // Kades dihapus: Admin langsung menerbitkan
+
+  Future<bool> _teruskanLama(LetterModel l) async {
     try {
       await _firestore.collection('surat').doc(l.id).update({
         'status': 'pending_kades',
@@ -917,7 +585,7 @@ class LetterController extends GetxController {
       await _notif(l.uid, 'Surat Diteruskan ke Kades',
           '${LetterModel.labelJenis(l.jenis)} Anda lolos pemeriksaan Admin dan menunggu persetujuan Kepala Desa.',
           l.id);
-      await notifPeran(['kades'],
+      await notifPeran(['admin'],
           judul: 'Surat Perlu Ditandatangani',
           isi: '${l.nama}: ${LetterModel.labelJenis(l.jenis)}',
           tipe: 'surat',
@@ -953,7 +621,7 @@ class LetterController extends GetxController {
         'status': 'terbit',
         'nomor': nomor,
         'kode': kode,
-        'penandatangan': kades.nama,
+        'penandatangan': 'Kepala Desa Talagasari',
         'terbit_at': Timestamp.fromDate(now),
       });
       await _firestore.collection('surat_verifikasi').doc(kode).set({
@@ -961,7 +629,7 @@ class LetterController extends GetxController {
         'nomor': nomor,
         'jenis': LetterModel.labelJenis(l.jenis),
         'nama_samar': _samarkan(l.nama),
-        'penandatangan': kades.nama,
+        'penandatangan': 'Kepala Desa Talagasari',
         'status': 'menunggu_ttd',
         'terbit_at': Timestamp.fromDate(now),
       });
@@ -1179,9 +847,6 @@ class RetensiService {
       await _hapusQuery(_db
           .collection('audit_log')
           .where('created_at', isLessThan: _batas(Retensi.auditHari)));
-      await _hapusQuery(_db
-          .collection('sos')
-          .where('created_at', isLessThan: _batas(Retensi.sosHari)));
       await _hapusQuery(
         _db
             .collection('laporan_jasa')
