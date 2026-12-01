@@ -1,3 +1,5 @@
+// [HIDDEN-FITUR] SELURUH FILE INI = Suara Warga (polling). Bukan bagian skripsi (aplikasi lanjutan).
+// Hanya tampil setelah usap ke atas 2x di navbar. Lihat lib/core/feature_flags.dart
 // ============================================================
 // polling_view.dart — SUARA WARGA (musyawarah online Desa Talagasari)
 //
@@ -783,7 +785,7 @@ class _PollDetailViewState extends State<PollDetailView> {
       notifPeran(['warga'],
           judul: 'Keputusan desa: ${_labelTindak[st]}',
           isi: p.pertanyaan,
-          tipe: 'info',
+          tipe: 'polling',
           targetId: p.id);
       showSnack(true, 'Keputusan disimpan dan diumumkan.', '');
     } catch (_) {
@@ -1365,7 +1367,7 @@ class _BuatPollingViewState extends State<BuatPollingView> {
       }
       await AuditLog.catat(aksi: 'Membuat suara warga', targetTipe: 'polling', targetId: ref.id, detail: _tanya.text.trim());
       notifPeran(['warga'],
-          judul: 'Suara Warga baru', isi: _tanya.text.trim(), tipe: 'info', targetId: ref.id);
+          judul: 'Suara Warga baru', isi: _tanya.text.trim(), tipe: 'polling', targetId: ref.id);
       Get.back();
       showSnack(true, 'Suara Warga dibuka dan warga sudah diberi tahu.', '');
     } catch (e) {
@@ -1701,7 +1703,7 @@ class _UsulPollViewState extends State<UsulPollView> {
       });
       // notifikasi dikirim di latar belakang agar layar tidak menunggu
       notifPeran(['admin', 'kades'],
-          judul: 'Usulan topik dari warga', isi: _tanya.text.trim(), tipe: 'info');
+          judul: 'Usulan topik dari warga', isi: _tanya.text.trim(), tipe: 'polling');
       Get.back();
       showSnack(true, 'Usulan terkirim. Perangkat desa akan menilai.', '');
     } catch (_) {
