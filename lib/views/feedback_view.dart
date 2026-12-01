@@ -40,7 +40,7 @@ class _BeriUmpanBalikViewState extends State<BeriUmpanBalikView> {
   }
 
   List<String> get _targetBoleh =>
-      _auth.isStaff ? ['aplikasi'] : ['aplikasi', 'admin', 'kades'];
+      _auth.isStaff ? ['aplikasi'] : ['aplikasi', 'admin'];
 
   Future<void> _kirim() async {
     final ok = await _ctrl.kirim(
@@ -89,9 +89,7 @@ class _BeriUmpanBalikViewState extends State<BeriUmpanBalikView> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                  _target == 'admin'
-                      ? 'Penilaian tentang Admin dibaca oleh Kepala Desa.'
-                      : 'Penilaian tentang Kepala Desa dibaca oleh Admin. Hanya warga terverifikasi yang dapat menilai pelayanan.',
+                  'Penilaian pelayanan dibaca oleh Admin Desa. Hanya warga terverifikasi yang dapat menilai pelayanan.',
                   style: TextStyle(
                       fontSize: 12,
                       color: AppTheme.textSecondary,
