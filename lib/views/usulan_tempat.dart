@@ -1,3 +1,5 @@
+// [HIDDEN-FITUR] SELURUH FILE INI = usulan tempat Suara Warga/Agenda. Bukan bagian skripsi (aplikasi lanjutan).
+// Hanya tampil setelah usap ke atas 2x di navbar. Lihat lib/core/feature_flags.dart
 import 'dart:io';
 
 import 'package:flutter/material.dart';
