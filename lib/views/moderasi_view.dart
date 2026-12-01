@@ -13,6 +13,7 @@ import '../controllers/auth_controller.dart';
 import '../controllers/chat_controller.dart';
 import '../core/app_contact.dart';
 import '../core/core.dart';
+import '../core/feature_flags.dart';
 import '../core/models.dart';
 import '../core/ui_helpers.dart';
 import '../core/models_extra.dart' show LowonganModel;
@@ -132,7 +133,7 @@ const List<Pelanggaran> daftarPelanggaran = [
   Pelanggaran('spam', 'Spam / iklan di tempat yang salah',
       'Pesan berulang, promosi tidak nyambung dengan fitur.', 3),
   Pelanggaran('salah_guna', 'Menyalahgunakan fitur aplikasi',
-      'SOS iseng, pengaduan palsu, pesanan atau lamaran main-main, ulasan palsu.', 30),
+      'Pengaduan palsu, pesanan atau lamaran main-main, ulasan palsu.', 30),
   Pelanggaran('akun_palsu', 'Akun palsu / menyamar',
       'Memakai nama atau foto orang lain.', 90),
   Pelanggaran('pelecehan', 'Pelecehan / mengganggu lewat chat',
@@ -622,6 +623,37 @@ void bukaProfil(String uid, {String nama = ''}) {
   Get.to(() => ProfilPublikView(uid: uid, namaAwal: nama));
 }
 
+/// Chat PRIBADI antar warga (dari komentar atau halaman profil).
+/// Berbeda dari chat jasa/lapak (konteks 'layanan' = [HIDDEN-FITUR]).
+Future<void> bukaChatPribadi({required String uid, String nama = '', String foto = ''}) async {
+  final me = Get.find<AuthController>().currentUser.value;
+  if (me == null || uid.isEmpty || uid == me.uid) return;
+  try {
+    var namaLawan = nama;
+    var fotoLawan = foto;
+    if (namaLawan.isEmpty || fotoLawan.isEmpty) {
+      final d = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      if (d.exists) {
+        final u = UserModel.fromFirestore(d);
+        if (namaLawan.isEmpty) namaLawan = u.nama;
+        if (fotoLawan.isEmpty) fotoLawan = u.fotoUrl;
+      }
+    }
+    final chat = Get.find<ChatController>();
+    final room = await chat.bukaAtauBuatRoom(
+        otherUid: uid, otherNama: namaLawan, otherFoto: fotoLawan);
+    await Get.to(() => ChatRoomView(
+          roomId: room.id,
+          otherUid: uid,
+          namaLawan: room.namaLawan(me.uid),
+          fotoLawan: room.fotoLawan(me.uid),
+          konteks: 'pribadi',
+        ));
+  } catch (e) {
+    showSnack(false, '', 'Tidak dapat membuka obrolan: $e');
+  }
+}
+
 class ProfilPublikView extends StatefulWidget {
   final String uid;
   final String namaAwal;
@@ -635,6 +667,7 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
   final db = FirebaseFirestore.instance;
   int _tab = 0;
   bool _muat = true;
+  bool _hiddenDimuat = FiturLanjutan.aktif;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _info = [];
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _jasa = [];
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _lapak = [];
@@ -657,37 +690,27 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
   }
 
   Future<void> _ambil() async {
+    // [HIDDEN-FITUR] jasa / lapak / lowongan hanya diambil di mode lanjutan.
+    final bool lanjut = FiturLanjutan.aktif;
     final h = await Future.wait([
       _q('announcements', 'authorId', 'published'),
-      _q('penyedia_jasa', 'uid_penyedia', 'aktif'),
-      _q('lapak_umkm', 'uid', 'aktif'),
-      _q('lowongan_warga', 'uid', 'aktif'),
+      if (lanjut) _q('penyedia_jasa', 'uid_penyedia', 'aktif'),
+      if (lanjut) _q('lapak_umkm', 'uid', 'aktif'),
+      if (lanjut) _q('lowongan_warga', 'uid', 'aktif'),
     ]);
     _info = h[0]
       ..sort((a, b) => ((b.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0)
           .compareTo((a.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0));
-    _jasa = h[1];
-    _lapak = h[2];
-    _lowongan = h[3];
+    if (lanjut) {
+      _jasa = h[1];
+      _lapak = h[2];
+      _lowongan = h[3];
+    }
     if (mounted) setState(() => _muat = false);
   }
 
-  Future<void> _chat(UserModel u) async {
-    try {
-      final chat = Get.find<ChatController>();
-      final me = Get.find<AuthController>().currentUser.value!;
-      final room = await chat.bukaAtauBuatRoom(
-          otherUid: u.uid, otherNama: u.nama, otherFoto: u.fotoUrl);
-      await Get.to(() => ChatRoomView(
-            roomId: room.id,
-            otherUid: u.uid,
-            namaLawan: room.namaLawan(me.uid),
-            fotoLawan: room.fotoLawan(me.uid),
-          ));
-    } catch (e) {
-      showSnack(false, '', 'Tidak dapat membuka obrolan: $e');
-    }
-  }
+  Future<void> _chat(UserModel u) =>
+      bukaChatPribadi(uid: u.uid, nama: u.nama, foto: u.fotoUrl);
 
   String _lama(DateTime t) {
     final h = DateTime.now().difference(t).inDays;
@@ -798,11 +821,11 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
                 style: TextStyle(color: AppTheme.textSecondary))),
       );
 
-  List<Widget> _isiTab(bool sendiri) {
+  List<Widget> _isiTab(bool sendiri, bool lanjut) {
     if (_muat) {
       return [const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator()))];
     }
-    switch (_tab) {
+    switch (lanjut ? _tab : 0) {
       case 0:
         if (_info.isEmpty) {
           return [_kosong(sendiri ? 'Anda belum memposting info.' : 'Belum ada postingan info.')];
@@ -1032,7 +1055,14 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
             ),
         ],
       ),
-      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      body: Obx(() {
+        // [HIDDEN-FITUR] di mode skripsi profil hanya menampilkan data info warga.
+        final bool lanjut = FiturLanjutan.aktif;
+        if (lanjut && !_hiddenDimuat && !_muat) {
+          _hiddenDimuat = true;
+          _ambil(); // fitur dibuka saat profil terbuka: muat data jasa/lapak/lowongan
+        }
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: db.collection('users').doc(widget.uid).snapshots(),
         builder: (context, snap) {
           if (snap.hasError) {
@@ -1089,15 +1119,13 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
                         padding: EdgeInsets.only(left: 6),
                         child: Icon(Icons.verified, color: Colors.white, size: 21)),
                 ]),
-                if (u.namaPanggilan.trim().isNotEmpty)
-                  Text('"${u.namaPanggilan}"',
-                      style: const TextStyle(color: Colors.white70, fontSize: 13)),
                 const SizedBox(height: 8),
                 Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 4, children: [
                   _lencana(AppTheme.labelRole(u.role), Icons.badge_outlined),
                   if (u.isVerified) _lencana('KTP terverifikasi', Icons.verified_user_outlined),
-                  if (_jasa.isNotEmpty) _lencana('Penyedia jasa', Icons.handyman_outlined),
-                  if (_lapak.isNotEmpty) _lencana('Pemilik usaha', Icons.storefront_outlined),
+                  // [HIDDEN-FITUR] lencana jasa / usaha
+                  if (lanjut && _jasa.isNotEmpty) _lencana('Penyedia jasa', Icons.handyman_outlined),
+                  if (lanjut && _lapak.isNotEmpty) _lencana('Pemilik usaha', Icons.storefront_outlined),
                   if (admin && u.terbekukan)
                     _lencana('DIBEKUKAN', Icons.block, merah: true),
                 ]),
@@ -1113,7 +1141,7 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
                       style: ElevatedButton.styleFrom(minimumSize: const Size(0, 46)),
                       onPressed: () => _chat(u),
                       icon: const Icon(Icons.chat_bubble_outline, color: Colors.white),
-                      label: const Text('Kirim pesan'),
+                      label: const Text('Chat Pribadi'),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1168,7 +1196,7 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
                   Padding(
                     padding: EdgeInsets.only(top: 6),
                     child: Text(
-                        'Nomor telepon dan alamat lengkap disembunyikan demi privasi. Hubungi lewat Kirim pesan.',
+                        'Nomor telepon dan alamat lengkap disembunyikan demi privasi. Hubungi lewat Chat Pribadi.',
                         style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
                   ),
               ]),
@@ -1180,9 +1208,10 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
               child: Column(children: [
                 Row(children: [
                   _stat('${_info.length}', 'Postingan', 0),
-                  _stat('${_jasa.length}', 'Jasa', 1),
-                  _stat('${_lapak.length}', 'Lapak', 2),
-                  _stat('${_lowongan.length}', 'Lowongan', 3),
+                  // [HIDDEN-FITUR] tab Jasa, Lapak, Lowongan (jasa) di profil
+                  if (lanjut) _stat('${_jasa.length}', 'Jasa', 1),
+                  if (lanjut) _stat('${_lapak.length}', 'Lapak', 2),
+                  if (lanjut) _stat('${_lowongan.length}', 'Lowongan', 3),
                 ]),
                 if (_info.isNotEmpty)
                   Padding(
@@ -1192,10 +1221,11 @@ class _ProfilPublikViewState extends State<ProfilPublikView> {
                   ),
               ]),
             ),
-            ..._isiTab(sendiri),
+            ..._isiTab(sendiri, lanjut),
           ]);
         },
-      ),
+      );
+      }),
     );
   }
 
@@ -1553,6 +1583,10 @@ class AturanKomunitasView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primary = AppTheme.primaryColor(Get.find<AuthController>().role);
+    // Mode skripsi: hanya aturan untuk fitur info warga. Aturan fitur lain
+    // (jasa, lowongan, lapak, ulasan, pengaduan) muncul di mode hidden fitur.
+    return Obx(() {
+    final bool lanjut = FiturLanjutan.aktif; // [HIDDEN-FITUR]
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(backgroundColor: primary, title: const Text('Aturan Komunitas')),
@@ -1570,21 +1604,25 @@ class AturanKomunitasView extends StatelessWidget {
         ),
         _judul('1. Ranah aplikasi: hanya Desa Talagasari'),
         _butir(Icons.place_outlined, Colors.green.shade700, 'Semua isi harus tentang Talagasari',
-            'Info, jasa, lowongan, lapak UMKM, dan pengaduan hanya untuk kejadian atau usaha di wilayah Desa Talagasari. Contoh yang tidak boleh: info lomba di desa lain, lowongan kerja di luar desa, lapak yang berjualan dan berlokasi di luar Talagasari.'),
+            lanjut
+                ? 'Info, jasa, lowongan, lapak UMKM, dan pengaduan hanya untuk kejadian atau usaha di wilayah Desa Talagasari. Contoh yang tidak boleh: info lomba di desa lain, lowongan kerja di luar desa, lapak yang berjualan dan berlokasi di luar Talagasari.'
+                : 'Info dan komentar hanya untuk kejadian atau kegiatan di wilayah Desa Talagasari. Contoh yang tidak boleh: info lomba di desa lain, lowongan kerja di luar desa, atau jualan yang berlokasi di luar Talagasari.'),
         _judul('2. Yang tidak boleh dilakukan'),
         _butir(Icons.public_off_outlined, Colors.orange.shade800, 'Info di luar Talagasari',
             'Jangan menyebarkan info, iklan, atau ajakan yang bukan untuk warga Talagasari.'),
         _butir(Icons.record_voice_over_outlined, Colors.red.shade700,
             'Menjelekkan atau memfitnah',
-            'Jangan menjelekkan warga, aparat, usaha, desa ini maupun desa lain. Contoh: "Warung X bikin keracunan" tanpa bukti. Bila ada masalah nyata, pakai fitur Pengaduan.'),
+            'Jangan menjelekkan warga, aparat, usaha, desa ini maupun desa lain. Contoh: "Warung X bikin keracunan" tanpa bukti.' + (lanjut ? ' Bila ada masalah nyata, pakai fitur Pengaduan.' : '')),
         _butir(Icons.gavel_outlined, Colors.red.shade700, 'Kekerasan, ancaman, dan pelecehan',
             'Dilarang mengancam, mengintimidasi, mengajak berkelahi, atau mengganggu warga lewat chat.'),
         _butir(Icons.sos_outlined, Colors.red.shade700, 'Menyalahgunakan fitur aplikasi',
-            'SOS hanya untuk darurat sungguhan. Jangan membuat pengaduan palsu, pesanan atau lamaran main-main, ulasan palsu, atau laporan palsu untuk menjatuhkan orang.'),
+            lanjut
+                ? 'Jangan membuat pengaduan palsu, pesanan atau lamaran main-main, ulasan palsu, atau laporan palsu untuk menjatuhkan orang.'
+                : 'Jangan membuat laporan palsu atau komentar bohong untuk menjatuhkan orang.'),
         _butir(Icons.report_gmailerrorred_outlined, Colors.red.shade700, 'Hoaks dan kabar bohong',
             'Pastikan info benar sebelum diposting. Kabar bohong membuat warga resah.'),
         _butir(Icons.payments_outlined, Colors.red.shade700, 'Penipuan dan pungli',
-            'Dilarang menipu pembeli/pelanggan, meminta uang di muka lalu menghilang, atau memungut biaya tidak resmi. Dilarang menjual barang terlarang (narkoba, miras ilegal, senjata, judi).'),
+            lanjut ? 'Dilarang menipu pembeli/pelanggan, meminta uang di muka lalu menghilang, atau memungut biaya tidak resmi. Dilarang menjual barang terlarang (narkoba, miras ilegal, senjata, judi).' : 'Dilarang menipu pembeli lewat info jual, meminta uang di muka lalu menghilang, atau memungut biaya tidak resmi. Dilarang menawarkan barang terlarang (narkoba, miras ilegal, senjata, judi).'),
         _butir(Icons.diversity_3_outlined, Colors.red.shade700, 'SARA dan provokasi',
             'Dilarang menyerang suku, agama, ras, atau mengadu domba warga. Dilarang kampanye politik praktis.'),
         _butir(Icons.no_adult_content, Colors.red.shade700, 'Konten dewasa / tidak pantas',
@@ -1598,6 +1636,13 @@ class AturanKomunitasView extends StatelessWidget {
             'Isi harus benar, terjadi di Talagasari, dan bermanfaat bagi warga. Foto harus asli (bukan curian). Dilarang beriklan di info atau menyindir orang lain.'),
         _butir(Icons.chat_bubble_outline, Colors.green.shade700, 'Chat',
             'Bicara sopan. Dilarang mengirim pesan berulang yang mengganggu, merayu, menekan, atau meminta uang, kode OTP, PIN, dan data pribadi.'),
+        if (!lanjut) ...[
+          _butir(Icons.mode_comment_outlined, Colors.green.shade700, 'Komentar',
+              'Tulis dengan sopan dan sesuai topik info. Dilarang menyindir, menghina, atau memancing keributan di kolom komentar.'),
+          _butir(Icons.groups_outlined, Colors.green.shade700, 'Info Lowongan Kerja',
+              'Pekerjaan harus nyata dan di Talagasari, upah dan syarat ditulis jelas. Dilarang meminta uang pendaftaran, MLM/investasi bodong, atau pekerjaan terlarang.'),
+        ],
+        if (lanjut) ...[
         _butir(Icons.handyman_outlined, Colors.green.shade700, 'Jasa (tukang, bengkel, servis, salon, laundry, dll.)',
             'Layanan dan harga harus sesuai deskripsi. Datang sesuai janji. Dilarang membatalkan sepihak tanpa kabar, menaikkan harga seenaknya setelah dipesan, atau memakai foto portofolio milik orang lain. Hanya untuk jasa yang dikerjakan di Talagasari.'),
         _butir(Icons.groups_outlined, Colors.green.shade700, 'Lowongan (Butuh Pekerja)',
@@ -1608,11 +1653,12 @@ class AturanKomunitasView extends StatelessWidget {
             'Beri ulasan hanya setelah benar-benar memakai/membeli, jujur dan sopan. Dilarang ulasan palsu, membayar ulasan, atau menjatuhkan pesaing.'),
         _butir(Icons.report_problem_outlined, Colors.green.shade700, 'Pengaduan',
             'Untuk masalah nyata di desa dengan data yang benar. Dilarang mengadukan karena dendam atau mencemarkan nama seseorang.'),
-        _butir(Icons.sos_outlined, Colors.green.shade700, 'SOS Darurat',
-            'Hanya untuk keadaan darurat sungguhan. SOS iseng atau palsu menghambat bantuan bagi warga yang benar-benar butuh dan dapat dibekukan.'),
+        ],
         _judul('4. Cara melapor'),
         _butir(Icons.flag_outlined, Colors.blue.shade700, 'Ketuk tanda ⋮ atau tahan pesan',
-            'Pada info, komentar, chat, profil, jasa, lowongan, dan lapak ada pilihan "Laporkan". Pilih alasan lalu kirim. Admin yang memeriksa; pelapor tidak diketahui yang dilaporkan.'),
+            lanjut
+                ? 'Pada info, komentar, chat, profil, jasa, lowongan, dan lapak ada pilihan "Laporkan". Pilih alasan lalu kirim. Admin yang memeriksa; pelapor tidak diketahui yang dilaporkan.'
+                : 'Pada info, komentar, chat, dan profil ada pilihan "Laporkan". Pilih alasan lalu kirim. Admin yang memeriksa; pelapor tidak diketahui yang dilaporkan.'),
         _judul('5. Sanksi dari Admin'),
         kartu(
           margin: const EdgeInsets.fromLTRB(16, 3, 16, 3),
@@ -1631,6 +1677,7 @@ class AturanKomunitasView extends StatelessWidget {
         ),
       ]),
     );
+    });
   }
 
   Widget _sanksi(String t, String lama, String contoh) => Padding(
