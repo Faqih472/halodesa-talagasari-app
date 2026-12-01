@@ -13,6 +13,7 @@ import 'package:get/get.dart';
 
 import '../core/core.dart';
 import '../core/models.dart';
+import '../core/nik_service.dart';
 import 'chat_controller.dart';
 
 // ============================================================
@@ -39,6 +40,12 @@ class AuthController extends GetxController {
 
   /// Menampung pilihan checkbox "Ingat saya" dari form login/registrasi
   /// sebelum profil selesai dimuat dari Firestore.
+  /// True selama proses registrasi (menahan _loadUserData sampai profil + NIK siap)
+  bool _sedangDaftar = false;
+
+  /// True bila akun lama belum punya NIK → wajib verifikasi di Pengaturan.
+  final RxBool perluNik = false.obs;
+
   bool? _pendingRememberMe;
   String? _pendingPassword;
   /// Data profil dari form registrasi (dipakai jika dokumen users/{uid} perlu
@@ -50,7 +57,7 @@ class AuthController extends GetxController {
   /// True jika sesi Firebase masih hidup (dipakai bubble di form login)
   bool get hasLiveSession => _auth.currentUser != null;
   String get role => currentUser.value?.role ?? 'warga';
-  bool get isStaff => role == 'admin' || role == 'kades';
+  bool get isStaff => role == 'admin';
 
   // ─────────────────────────────────────────────────────────
   // Lifecycle
@@ -67,23 +74,14 @@ class AuthController extends GetxController {
   /// Dipanggil setiap kali status auth Firebase berubah.
   void _handleAuthChange(User? user) {
     if (user == null) {
-      // Sesi berakhir. Snapshot Login Cepat SENGAJA tidak dihapus supaya
-      // bubble akun tetap tampil di form login (hanya dihapus lewat
-      // "Gunakan akun lain" / mematikan Login Cepat).
+      // Keluar: daftar akun Login Cepat tetap tersimpan di perangkat,
+      // langsung ke halaman login tanpa animasi.
       currentUser.value = null;
-      LocalStore.clearSavedProfile(); // hanya akun aktif; daftar akun tetap
-      rememberMeEnabled.value = false;
+      perluNik.value = false;
       Get.offAllNamed('/login');
       return;
     }
-
-    if (LocalStore.appLocked) {
-      // Sesi Firebase masih hidup tapi aplikasi sedang "dikunci" →
-      // tampilkan layar Login Cepat, jangan langsung ke Home.
-      Get.offAllNamed('/lock');
-      return;
-    }
-
+    if (_sedangDaftar) return; // registrasi memuat profil sendiri
     _loadUserData(user.uid);
   }
 
@@ -104,33 +102,22 @@ class AuthController extends GetxController {
       if (doc.exists) {
         currentUser.value = UserModel.fromFirestore(doc);
 
-        // Simpan/hapus snapshot Login Cepat sesuai pilihan pengguna saat
-        // login/registrasi (hanya dieksekusi tepat setelah aksi tsb).
-        if (_pendingRememberMe == true) {
-          await LocalStore.saveProfileSnapshot(
-            uid: uid,
-            nama: currentUser.value!.nama,
-            email: currentUser.value!.email,
-            foto: currentUser.value!.fotoUrl,
-            role: currentUser.value!.role,
-            password: _pendingPassword,
-          );
-          rememberMeEnabled.value = true;
-        } else if (_pendingRememberMe == false) {
-          await LocalStore.removeAccount(uid);
-          await LocalStore.clearSavedProfile();
-          rememberMeEnabled.value = false;
-        } else if (LocalStore.savedUid != null && LocalStore.savedUid != uid) {
-          // Penanda akun aktif basi (beda akun) → reset agar layar kunci
-          // tidak menampilkan avatar akun yang salah.
-          await LocalStore.clearSavedProfile();
-          rememberMeEnabled.value = false;
-        }
+        // Login Cepat: SETIAP akun yang pernah login disimpan di perangkat
+        // (password terenkripsi bila baru saja diketik).
+        await LocalStore.saveProfileSnapshot(
+          uid: uid,
+          nama: currentUser.value!.nama,
+          email: currentUser.value!.email,
+          foto: currentUser.value!.fotoUrl,
+          role: currentUser.value!.role,
+          password: _pendingPassword,
+        );
+        rememberMeEnabled.value = true;
         _pendingRememberMe = null;
         _pendingPassword = null;
         _pendingProfil = null;
 
-        await LocalStore.setAppLocked(false);
+        await _pastikanNik();
         _navigateByRole(currentUser.value!.role);
       } else {
         // Dokumen user tidak ada di Firestore → kemungkinan bug, logout
@@ -186,9 +173,18 @@ class AuthController extends GetxController {
     required String email,
     required String password,
     required String nomorTelepon,
+    required String nik,
     bool rememberMe = true,
   }) async {
+    final String nikBersih = NikService.bersihkan(nik);
+    // NIK wajib sah SEBELUM akun dibuat.
+    if (!NikService.sah(nikBersih)) {
+      errorMessage.value =
+          'NIK tidak terdaftar. Gunakan NIK yang sudah disediakan.';
+      return false;
+    }
     try {
+      _sedangDaftar = true;
       isLoading.value = true;
       errorMessage.value = '';
       // Set SEBELUM createUser: authStateChanges bisa menyala lebih dulu
@@ -231,45 +227,58 @@ class AuthController extends GetxController {
       }
       final String uid = uidBaru;
 
+      // Klaim NIK (1 NIK = 1 akun). Gagal → batalkan akun yang baru dibuat
+      // supaya tidak ada akun tanpa NIK.
+      final String? galatNik = await NikService.klaim(
+          uid: uid, nik: nikBersih, nama: nama.trim(), email: email.trim());
+      if (galatNik != null) {
+        try {
+          await (akunBaru ?? _auth.currentUser)?.delete();
+        } catch (_) {
+          await _auth.signOut();
+        }
+        _pendingRememberMe = null;
+        _pendingPassword = null;
+        _pendingProfil = null;
+        errorMessage.value = galatNik;
+        return false;
+      }
+
       final UserModel newUser = UserModel(
         uid: uid,
         nama: nama.trim(),
         email: email.trim(),
         role: 'warga', // Default: semua user baru adalah warga
+        nik: nikBersih,
+        isVerified: true, // NIK sah = terverifikasi
         nomorTelepon: nomorTelepon.trim(),
         createdAt: DateTime.now(),
       );
 
       await _firestore.collection('users').doc(uid).set(newUser.toMap());
 
-      _pendingRememberMe = rememberMe;
-      // _handleAuthChange akan otomatis terpicu → load data → navigate
+      _pendingRememberMe = true;
+      _sedangDaftar = false;
+      await _loadUserData(uid);
       return true;
     } on FirebaseAuthException catch (e) {
       // Sebagian versi plugin Firebase kadang melempar exception meski
       // akun sebenarnya sudah terbentuk di server. Cek ulang sebelum
       // memvonis gagal.
-      if (_auth.currentUser != null) {
-        _pendingRememberMe = rememberMe;
-        return true;
-      }
+      // Register gagal (mis. email sudah terdaftar): jangan dianggap berhasil.
       _pendingRememberMe = null;
       _pendingPassword = null;
       _pendingProfil = null;
       errorMessage.value = _parseAuthError(e.code);
       return false;
     } catch (e) {
-      if (_auth.currentUser != null) {
-        // Akun sudah ada; profil akan dibuat otomatis oleh _loadUserData
-        _pendingRememberMe = rememberMe;
-        return true;
-      }
       _pendingRememberMe = null;
       _pendingPassword = null;
       _pendingProfil = null;
       errorMessage.value = 'Terjadi kesalahan. Silakan coba lagi.';
       return false;
     } finally {
+      _sedangDaftar = false;
       isLoading.value = false;
     }
   }
@@ -299,40 +308,49 @@ class AuthController extends GetxController {
     required String password,
     bool rememberMe = true,
   }) async {
-    final String emailBersih = email.trim().toLowerCase();
+    // Bersihkan input: spasi/karakter tak terlihat yang sering terselip dari
+    // keyboard atau tempel (paste) membuat login "salah" padahal benar.
+    final String emailBersih = email
+        .replaceAll(RegExp(r'[\s\u200B-\u200D\uFEFF]'), '')
+        .toLowerCase();
+    final String pwTrim =
+        password.replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '').trim();
+    // Urutan percobaan: persis seperti diketik, lalu versi dibersihkan.
+    final List<String> kandidat = [
+      password,
+      if (pwTrim != password) pwTrim,
+    ];
     try {
       isLoading.value = true;
       errorMessage.value = '';
-      // Set SEBELUM signIn (lihat catatan di register): pada plugin yang
-      // melempar exception palsu, sesi sudah aktif dan profil sudah
-      // termuat sebelum baris di bawah sempat dijalankan.
-      _pendingRememberMe = rememberMe;
-      _pendingPassword = password;
+      FirebaseAuthException? galatAkhir;
 
-      await _auth.signInWithEmailAndPassword(
-        email: email.trim(),
-        password: password,
-      );
-
-      _pendingRememberMe = rememberMe;
-      return true;
-    } on FirebaseAuthException catch (e) {
-      if (_sesiSudahAktifUntuk(emailBersih)) {
-        _pendingRememberMe = rememberMe;
-        return true;
+      for (final String pw in kandidat) {
+        // Set SEBELUM signIn (lihat catatan di register).
+        _pendingRememberMe = true;
+        _pendingPassword = pw;
+        try {
+          await _auth.signInWithEmailAndPassword(email: emailBersih, password: pw);
+          return true;
+        } on FirebaseAuthException catch (e) {
+          if (_sesiSudahAktifUntuk(emailBersih)) return true;
+          galatAkhir = e;
+          final bool salahKredensial = e.code == 'wrong-password' ||
+              e.code == 'invalid-credential' ||
+              e.code == 'INVALID_LOGIN_CREDENTIALS';
+          if (!salahKredensial) break; // jaringan/diblokir dll: jangan coba ulang
+        }
       }
+
       _pendingRememberMe = null;
       _pendingPassword = null;
-      errorMessage.value = _parseAuthError(e.code);
+      errorMessage.value = _parseAuthError(galatAkhir?.code ?? 'unknown');
       return false;
     } catch (_) {
       // Beri sedikit jeda: authStateChanges() kadang butuh sepersekian
       // detik untuk mem-propagasi sesi yang baru saja tercipta.
       await Future.delayed(const Duration(milliseconds: 500));
-      if (_sesiSudahAktifUntuk(emailBersih)) {
-        _pendingRememberMe = rememberMe;
-        return true;
-      }
+      if (_sesiSudahAktifUntuk(emailBersih)) return true;
       _pendingRememberMe = null;
       _pendingPassword = null;
       errorMessage.value =
@@ -349,63 +367,21 @@ class AuthController extends GetxController {
   }
 
   // ─────────────────────────────────────────────────────────
-  // LOGOUT — "Login Cepat" ala Facebook
-  //
-  // Jika pengguna mengaktifkan Login Cepat, logout TIDAK memutus sesi
-  // Firebase. Aplikasi hanya dikunci (soft-lock) dan menampilkan layar
-  // dengan avatar bergelombang: cukup diketuk untuk masuk lagi tanpa
-  // password. Jika Login Cepat tidak aktif, logout dilakukan penuh
-  // seperti biasa.
+  // LOGOUT — langsung keluar ke halaman login (tanpa animasi).
+  // Akun tetap tersimpan di daftar Login Cepat (geser halaman login).
   // ─────────────────────────────────────────────────────────
   Future<void> logout() async {
     try {
       try {
         Get.find<MainController>().resetToHome();
       } catch (_) {}
-
-      if (LocalStore.hasSavedProfile) {
-        await LocalStore.setAppLocked(true);
-        currentUser.value = null;
-        Get.offAllNamed('/lock');
-      } else {
-        await _auth.signOut();
-        currentUser.value = null;
-        await LocalStore.clearSavedProfile();
-        // _handleAuthChange akan otomatis mengarahkan ke /login
-      }
+      currentUser.value = null;
+      perluNik.value = false;
+      Get.offAllNamed('/login');
+      await _auth.signOut();
     } catch (e) {
       errorMessage.value = 'Gagal keluar. Silakan coba lagi.';
     }
-  }
-
-  /// Dipanggil dari layar kunci: "Bukan {nama}? Gunakan akun lain"
-  /// Memutus sesi Firebase sepenuhnya, berbeda dari logout() biasa.
-  /// Akun yang ditinggalkan TETAP tersimpan di daftar akun perangkat ini
-  /// (bubble di form login); hanya sesi & penanda akun aktif yang direset.
-  Future<void> switchAccount() async {
-    try {
-      await LocalStore.clearSavedProfile();
-      rememberMeEnabled.value = false;
-      currentUser.value = null;
-      await _auth.signOut();
-      // _handleAuthChange akan mengarahkan ke /login
-    } catch (e) {
-      errorMessage.value = 'Gagal beralih akun. Silakan coba lagi.';
-    }
-  }
-
-  /// Dipanggil dari layar kunci saat avatar bergelombang diketuk.
-  /// Tidak perlu password sama sekali karena sesi Firebase masih hidup.
-  Future<bool> quickUnlock() async {
-    final user = _auth.currentUser;
-    if (user == null) {
-      // Sesi hilang: kembali ke form login (bubble tetap ada, email terisi)
-      Get.offAllNamed('/login');
-      return false;
-    }
-    await LocalStore.setAppLocked(false);
-    await _loadUserData(user.uid);
-    return true;
   }
 
   /// Masuk dari bubble akun tersimpan di form login.
@@ -435,7 +411,8 @@ class AuthController extends GetxController {
         role: (akun['role'] ?? 'warga').toString(),
       );
       rememberMeEnabled.value = true;
-      return quickUnlock();
+      await _loadUserData(user.uid);
+      return true;
     }
 
     final String? pw = await LocalStore.savedPassword(uid);
@@ -451,28 +428,67 @@ class AuthController extends GetxController {
     return ok;
   }
 
-  /// Toggle switch "Login Cepat" di halaman Pengaturan
-  Future<void> toggleRememberMe(bool value) async {
-    if (value) {
-      final u = currentUser.value;
-      if (u != null) {
-        await LocalStore.saveProfileSnapshot(
-          uid: u.uid,
-          nama: u.nama,
-          email: u.email,
-          foto: u.fotoUrl,
-          role: u.role,
-        );
-      }
-    } else {
-      // Matikan Login Cepat = hapus AKUN INI dari daftar akun tersimpan
-      final u = currentUser.value;
-      if (u != null) {
-        await LocalStore.removeAccount(u.uid);
-      }
-      await LocalStore.clearSavedProfile();
+  // ─────────────────────────────────────────────────────────
+  // VERIFIKASI NIK
+  // ─────────────────────────────────────────────────────────
+  /// Dipanggil setelah profil termuat. Akun lama tanpa NIK:
+  ///  • sudah terverifikasi (atau Admin) → otomatis diberi NIK bebas pertama
+  ///  • belum terverifikasi              → wajib verifikasi NIK di Pengaturan
+  Future<void> _pastikanNik() async {
+    final u = currentUser.value;
+    if (u == null) return;
+    if (u.nik.isNotEmpty) {
+      perluNik.value = false;
+      return;
     }
-    rememberMeEnabled.value = value;
+    try {
+      bool sudahVerif = u.isVerified || u.role == 'admin';
+      if (!sudahVerif) {
+        final k = await _firestore.collection('verifikasi_ktp').doc(u.uid).get();
+        sudahVerif = k.exists && (k.data()?['status'] == 'terverifikasi');
+      }
+      if (sudahVerif) {
+        final String? nik = await NikService.bebasPertama();
+        if (nik != null) {
+          final String? galat = await simpanNik(nik);
+          if (galat == null) return;
+        }
+      }
+    } catch (_) {}
+    perluNik.value = true;
+  }
+
+  /// Verifikasi akun yang sedang login dengan NIK. Null = berhasil.
+  Future<String?> verifikasiNik(String nik) async {
+    final u = currentUser.value;
+    if (u == null) return 'Sesi tidak valid. Silakan login ulang.';
+    isLoading.value = true;
+    try {
+      return await simpanNik(nik);
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  /// Klaim NIK lalu tulis ke profil. Null = berhasil, selain itu pesan galat.
+  Future<String?> simpanNik(String nik) async {
+    final u = currentUser.value;
+    if (u == null) return 'Sesi tidak valid. Silakan login ulang.';
+    final String n = NikService.bersihkan(nik);
+    final String? galat = await NikService.klaim(
+        uid: u.uid, nik: n, nama: u.nama, email: u.email);
+    if (galat != null) return galat;
+    try {
+      await _firestore
+          .collection('users')
+          .doc(u.uid)
+          .update({'nik': n, 'isVerified': true});
+      await _loadUserDataTanpaNavigasi(u.uid);
+      perluNik.value = false;
+      return null;
+    } catch (e) {
+      return 'Gagal menyimpan NIK: $e';
+    }
   }
 
   // ─────────────────────────────────────────────────────────
@@ -601,18 +617,9 @@ class AuthController extends GetxController {
       final String? uid = _auth.currentUser?.uid;
       if (uid == null) return false;
 
-      // Nama panggilan WAJIB salah satu kata dari nama asli.
-      final List<String> kata = UserModel.kataDariNama(nama);
-      String pilih = (namaPanggilan ?? currentUser.value?.panggilan ?? '').trim();
-      if (!kata.any((k) => k.toLowerCase() == pilih.toLowerCase())) {
-        pilih = kata.isEmpty ? '' : kata.first;
-      } else {
-        pilih = kata.firstWhere((k) => k.toLowerCase() == pilih.toLowerCase());
-      }
-
       final Map<String, dynamic> updates = {
         'nama': nama.trim(),
-        'nama_panggilan': pilih,
+        'nama_panggilan': nama.trim(),
         'nomor_telepon': nomorTelepon.trim(),
         if (bio != null) 'bio': bio.trim(),
         if (jenisKelamin != null) 'jenis_kelamin': jenisKelamin,
@@ -818,7 +825,7 @@ class AuthController extends GetxController {
       case 'wrong-password':
         return 'Password salah. Silakan coba lagi.';
       case 'invalid-credential':
-        return 'Email atau password salah.';
+        return 'Email atau password salah. Periksa huruf besar/kecil dan spasi, atau gunakan Lupa Password.';
       case 'too-many-requests':
         return 'Terlalu banyak percobaan. Coba lagi beberapa saat.';
       case 'user-disabled':
@@ -836,166 +843,117 @@ class AuthController extends GetxController {
 
 // ============================================================
 // main_controller.dart
-// Logic: Dynamic Navbar berdasarkan Role Pengguna
-// Warga  → 5 tab (Beranda, Jasa, Pengaduan, Notifikasi, Akun)
-// Admin  → 5 tab (Beranda, Kelola, Tertunda, Notifikasi, Akun)
-// Kades  → 5 tab (Beranda, Kelola, Tertunda, Notifikasi, Akun)
+// Navbar bawah: hanya Beranda + Pengaturan yang terlihat. Menu lain
+// (Jasa, Pengaduan, Kelola, Tertunda, Notifikasi) dan "Layanan Desa" di
+// Beranda DISEMBUNYIKAN; muncul setelah usap ke atas 2x di navbar.
+// Kembali tersembunyi saat logout / aplikasi dibuka ulang.
+// Role: warga & admin (admin = semua fitur warga + kelola).
 // ============================================================
 
+class NavEntry {
+  final int page;
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  const NavEntry(this.page, this.icon, this.activeIcon, this.label);
+}
+
 class MainController extends GetxController {
-  // ─── Reactive State ──────────────────────────────────────
   final RxInt currentIndex = 0.obs;
 
-  // ─── Dependency ──────────────────────────────────────────
+  /// True setelah pengguna usap ke atas 2x di navbar. Hanya di memori,
+  /// jadi otomatis tersembunyi lagi saat aplikasi dibuka ulang.
+  final RxBool fiturTerbuka = false.obs;
+
   final AuthController _authController = Get.find<AuthController>();
 
-  // ─── Getters ─────────────────────────────────────────────
   String get role => _authController.role;
   bool get isStaff => _authController.isStaff;
 
-  // Indeks tab untuk warga
-  static const int idxBerandaWarga = 0;
+  // Indeks halaman (sama untuk warga & admin; 5 & 6 khusus admin)
+  static const int idxBeranda = 0;
   static const int idxJasa = 1;
-  static const int idxMyRequest = 2; // tab Pengaduan
-  static const int idxNotifWarga = 3;
-  static const int idxSettingsWarga = 4;
+  static const int idxMyRequest = 2; // Pengaduan
+  static const int idxNotif = 3;
+  static const int idxSettings = 4;
+  static const int idxManage = 5; // admin
+  static const int idxPending = 6; // admin
 
-  // Indeks tab untuk staff (admin/kades)
-  static const int idxBerandaStaff = 0;
-  static const int idxManage = 1;
-  static const int idxPending = 2;
-  static const int idxNotifStaff = 3;
-  static const int idxSettingsStaff = 4;
-
-  int get idxNotif => isStaff ? idxNotifStaff : idxNotifWarga;
-
-  // ─────────────────────────────────────────────────────────
-  // Ganti tab aktif
-  // ─────────────────────────────────────────────────────────
-  void changeTab(int index) {
-    currentIndex.value = index;
+  @override
+  void onInit() {
+    super.onInit();
+    ever(_authController.currentUser, (u) {
+      if (u == null) tutupFitur();
+    });
   }
 
-  // ─────────────────────────────────────────────────────────
-  // Reset ke tab pertama (Beranda)
-  // ─────────────────────────────────────────────────────────
-  void resetToHome() {
+  void bukaFitur() => fiturTerbuka.value = true;
+
+  void tutupFitur() {
+    fiturTerbuka.value = false;
     currentIndex.value = 0;
   }
 
-  // ─────────────────────────────────────────────────────────
-  // KONFIGURASI NAVBAR WARGA (5 tab)
-  // ─────────────────────────────────────────────────────────
-  List<BottomNavigationBarItem> get navItemsWarga => [
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.home_outlined),
-          activeIcon: const Icon(Icons.home),
-          label: 'nav_home'.tr,
-        ),
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.handyman_outlined),
-          activeIcon: const Icon(Icons.handyman),
-          label: 'nav_service'.tr,
-        ),
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.report_gmailerrorred_outlined),
-          activeIcon: const Icon(Icons.report_gmailerrorred),
-          label: 'nav_complaint'.tr,
-        ),
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.notifications_outlined),
-          activeIcon: const Icon(Icons.notifications),
-          label: 'nav_notif'.tr,
-        ),
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.settings_outlined),
-          activeIcon: const Icon(Icons.settings),
-          label: 'nav_account'.tr,
-        ),
+  void changeTab(int index) => currentIndex.value = index;
+
+  void resetToHome() => tutupFitur();
+
+  static const _beranda =
+      NavEntry(idxBeranda, Icons.home_outlined, Icons.home, 'Beranda');
+  static const _setelan =
+      NavEntry(idxSettings, Icons.settings_outlined, Icons.settings, 'Akun');
+  static const _notif = NavEntry(idxNotif, Icons.notifications_outlined,
+      Icons.notifications, 'Notifikasi');
+
+  /// Daftar tab navbar saat ini (bergantung role & status hidden fitur).
+  List<NavEntry> get navEntries {
+    // Mode skripsi: Beranda (info warga), Notifikasi (info warga), Akun.
+    // Admin di mode skripsi: ditambah tab Kelola (khusus kelola info warga).
+    if (!fiturTerbuka.value) {
+      return [
+        _beranda,
+        if (isStaff)
+          const NavEntry(
+              idxManage, Icons.inbox_outlined, Icons.inbox, 'Kelola'),
+        _notif,
+        _setelan,
       ];
+    }
+    // [HIDDEN-FITUR] tab Jasa, Pengaduan, Kelola, Tertunda hanya di mode lanjutan.
+    return [
+      _beranda,
+      const NavEntry(idxJasa, Icons.handyman_outlined, Icons.handyman, 'Jasa'),
+      const NavEntry(idxMyRequest, Icons.report_gmailerrorred_outlined,
+          Icons.report_gmailerrorred, 'Pengaduan'),
+      if (isStaff) ...const [
+        NavEntry(idxManage, Icons.inbox_outlined, Icons.inbox, 'Kelola'),
+        NavEntry(idxPending, Icons.pending_actions_outlined,
+            Icons.pending_actions, 'Tertunda'),
+      ],
+      _notif,
+      _setelan,
+    ];
+  }
 
-  // ─────────────────────────────────────────────────────────
-  // KONFIGURASI NAVBAR ADMIN & KADES (5 tab)
-  // ─────────────────────────────────────────────────────────
-  List<BottomNavigationBarItem> get navItemsStaff => [
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.home_outlined),
-          activeIcon: const Icon(Icons.home),
-          label: 'nav_home'.tr,
-        ),
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.inbox_outlined),
-          activeIcon: const Icon(Icons.inbox),
-          label: 'nav_manage'.tr,
-        ),
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.pending_actions_outlined),
-          activeIcon: const Icon(Icons.pending_actions),
-          label: 'nav_pending'.tr,
-        ),
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.notifications_outlined),
-          activeIcon: const Icon(Icons.notifications),
-          label: 'nav_notif'.tr,
-        ),
-        BottomNavigationBarItem(
-          icon: const Icon(Icons.settings_outlined),
-          activeIcon: const Icon(Icons.settings),
-          label: 'nav_account'.tr,
-        ),
-      ];
-
-  // ─────────────────────────────────────────────────────────
-  // Pilih list navbar sesuai role
-  // ─────────────────────────────────────────────────────────
-  List<BottomNavigationBarItem> get currentNavItems =>
-      isStaff ? navItemsStaff : navItemsWarga;
-
-  // ─────────────────────────────────────────────────────────
-  // Jumlah tab berdasarkan role
-  // ─────────────────────────────────────────────────────────
-  int get tabCount => 5;
-
-  // ─────────────────────────────────────────────────────────
-  // Label tab aktif (untuk AppBar title)
-  // ─────────────────────────────────────────────────────────
   String get currentTabTitle {
-    if (isStaff) {
-      switch (currentIndex.value) {
-        case idxBerandaStaff:
-          return 'Talagasari Hub';
-        case idxManage:
-          return 'Kelola Pengajuan';
-        case idxPending:
-          return 'Draft & Tertunda';
-        case idxNotifStaff:
-          return 'notif_title'.tr;
-        case idxSettingsStaff:
-          return 'acc_settings_title'.tr;
-        default:
-          return 'Talagasari Hub';
-      }
-    } else {
-      switch (currentIndex.value) {
-        case idxBerandaWarga:
-          return 'Talagasari Hub';
-        case idxJasa:
-          return 'Cari Jasa Lokal';
-        case idxMyRequest:
-          return 'cmp_title_tab'.tr;
-        case idxNotifWarga:
-          return 'notif_title'.tr;
-        case idxSettingsWarga:
-          return 'acc_settings_title'.tr;
-        default:
-          return 'Talagasari Hub';
-      }
+    switch (currentIndex.value) {
+      case idxJasa:
+        return 'Cari Jasa Lokal';
+      case idxMyRequest:
+        return 'cmp_title_tab'.tr;
+      case idxNotif:
+        return 'notif_title'.tr;
+      case idxSettings:
+        return 'acc_settings_title'.tr;
+      case idxManage:
+        return 'Kelola Pengajuan';
+      case idxPending:
+        return 'Draft & Tertunda';
+      default:
+        return 'Talagasari Hub';
     }
   }
 
-  // ─────────────────────────────────────────────────────────
-  // Navigasi ke tab tertentu dari luar (misal dari notifikasi)
-  // ─────────────────────────────────────────────────────────
   void goToManage() {
     if (isStaff) changeTab(idxManage);
   }
@@ -1004,19 +962,8 @@ class MainController extends GetxController {
     if (isStaff) changeTab(idxPending);
   }
 
-  void goToSettings() {
-    changeTab(isStaff ? idxSettingsStaff : idxSettingsWarga);
-  }
-
-  void goToNotif() {
-    changeTab(idxNotif);
-  }
-
-  void goToMyRequest() {
-    if (!isStaff) changeTab(idxMyRequest);
-  }
-
-  void goToJasa() {
-    if (!isStaff) changeTab(idxJasa);
-  }
+  void goToSettings() => changeTab(idxSettings);
+  void goToNotif() => changeTab(idxNotif);
+  void goToMyRequest() => changeTab(idxMyRequest);
+  void goToJasa() => changeTab(idxJasa);
 }
