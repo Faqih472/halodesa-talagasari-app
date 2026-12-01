@@ -414,15 +414,15 @@ class ComplaintController extends GetxController {
       final snap = await _firestore
           .collection('pengaduan')
           .where('status',
-              whereIn: admin
-                  ? ['menunggu_review', 'diproses']
-                  : ['pending_kades', 'diproses'])
+              whereIn: ['menunggu_review', 'pending_kades', 'diproses'])
           .get();
       final list = _urut(snap.docs).where((c) {
-        if (admin) {
-          return c.status == 'menunggu_review' || c.penanganan == 'admin';
-        }
-        return c.status == 'pending_kades' || c.penanganan == 'kades';
+        // Role Kades dihapus: Admin memegang semua antrian (termasuk data lama).
+        return admin &&
+            (c.status == 'menunggu_review' ||
+                c.status == 'pending_kades' ||
+                c.penanganan == 'admin' ||
+                c.penanganan == 'kades');
       }).toList();
       antrian.value = list;
     } catch (e) {
@@ -453,7 +453,7 @@ class ComplaintController extends GetxController {
 
   /// Admin menyetujui: ringan → diproses (Admin), berat → diteruskan ke Kades
   Future<bool> setujui(ComplaintModel c) async {
-    final bool berat = c.isBerat;
+    final bool berat = false; // tidak ada Kades: Admin langsung memproses
     final ok = await _ubah(c, {
       'status': berat ? 'pending_kades' : 'diproses',
       'penanganan': berat ? '' : 'admin',
@@ -619,9 +619,7 @@ class ComplaintController extends GetxController {
       });
       if (u.uid == c.uidPelapor) {
         await notifPeran(
-          (c.status == 'pending_kades' || c.penanganan == 'kades')
-              ? ['kades']
-              : ['admin'],
+          ['admin'],
           judul: 'Balasan dari Pelapor',
           isi: '${c.judul}: ${teks.trim()}',
           tipe: 'pengaduan',
@@ -709,7 +707,7 @@ class ComplaintController extends GetxController {
     required String isi,
     String? targetId,
   }) =>
-      _notifRole('kades', judul: judul, isi: isi, targetId: targetId);
+      _notifRole('admin', judul: judul, isi: isi, targetId: targetId);
 
   Future<void> _notifRole(
     String role, {
