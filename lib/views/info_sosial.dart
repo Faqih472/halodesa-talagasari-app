@@ -349,7 +349,7 @@ class _PenulisInfoState extends State<_PenulisInfo> {
               const SizedBox(width: 8),
               Flexible(
                 child: Text(nama,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
               ),
               if (peran != 'warga')
@@ -389,13 +389,73 @@ class _PenulisInfoState extends State<_PenulisInfo> {
   }
 }
 
-// ── Komentar ──
+// ── Avatar pengguna (foto profil, diambil dari data akun & di-cache) ──
+class AvatarUser extends StatelessWidget {
+  final String uid;
+  final String nama;
+  final double radius;
+  final bool bisaBukaProfil;
+  const AvatarUser(
+      {super.key,
+      required this.uid,
+      required this.nama,
+      this.radius = 18,
+      this.bisaBukaProfil = true});
+
+  static final Map<String, Future<String>> _cache = {};
+
+  static Future<String> _foto(String uid) => _cache.putIfAbsent(uid, () async {
+        try {
+          final d = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+          return (d.data()?['foto_url'] ?? '').toString();
+        } catch (_) {
+          return '';
+        }
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color primary = AppTheme.primaryColor(Get.find<AuthController>().role);
+    final avatar = FutureBuilder<String>(
+      future: uid.isEmpty ? Future.value('') : _foto(uid),
+      builder: (_, snap) {
+        final f = snap.data ?? '';
+        return CircleAvatar(
+          radius: radius,
+          backgroundColor: primary.withOpacity(0.15),
+          backgroundImage: f.isNotEmpty ? ImageUtil.provider(f) : null,
+          child: f.isEmpty
+              ? Text(AppUtils.inisial(nama),
+                  style: TextStyle(
+                      fontSize: radius * 0.8,
+                      fontWeight: FontWeight.bold,
+                      color: primary))
+              : null,
+        );
+      },
+    );
+    if (!bisaBukaProfil) return avatar;
+    return GestureDetector(onTap: () => bukaProfil(uid, nama: nama), child: avatar);
+  }
+}
+
+// ── Komentar bercabang (balasan), foto profil, chat pribadi ──
+// Struktur data: announcements/{id}/komentar/{kid} dengan field opsional
+// parent_id (kosong = komentar utama, terisi = balasan). Satu tingkat cabang
+// seperti Facebook; membalas balasan otomatis diberi awalan @nama.
 Future<void> bukaKomentar(NewsModel news) async {
   final auth = Get.find<AuthController>();
   final ref =
       FirebaseFirestore.instance.collection('announcements').doc(news.id);
   final ctrl = TextEditingController();
+  final fokus = FocusNode();
   bool kirim = false;
+  // Komentar utama yang sedang dibalas (null = menulis komentar baru)
+  String? balasId;
+  String balasNama = '';
+  String balasUid = '';
+
+  String potong(String t) => t.length > 60 ? '${t.substring(0, 60)}...' : t;
 
   await Get.bottomSheet(
     StatefulBuilder(builder: (ctx, setS) {
@@ -413,18 +473,43 @@ Future<void> bukaKomentar(NewsModel news) async {
             'nama': u.nama,
             'peran': u.role,
             'isi': teks,
+            if (balasId != null) 'parent_id': balasId,
             'created_at': Timestamp.now(),
           });
           b.update(ref, {'jumlah_komentar': FieldValue.increment(1)});
           await b.commit();
+          final String? idBalas = balasId;
+          final String uidBalas = balasUid;
           ctrl.clear();
-          if (news.authorId.isNotEmpty && news.authorId != u.uid) {
+          setS(() {
+            balasId = null;
+            balasNama = '';
+            balasUid = '';
+          });
+          final nt = Get.find<NotificationController>();
+          final isiNotif = '${u.nama}: ${potong(teks)}';
+          // Pemilik komentar yang dibalas
+          if (idBalas != null && uidBalas.isNotEmpty && uidBalas != u.uid) {
             try {
-              await Get.find<NotificationController>().kirimKe(
+              await nt.kirimKe(
+                uidTujuan: uidBalas,
+                judul: 'Balasan komentar',
+                isi: isiNotif,
+                tipe: 'komentar',
+                targetId: news.id,
+              );
+            } catch (_) {}
+          }
+          // Pemosting info (jangan dobel bila sudah diberi tahu sebagai pemilik komentar)
+          if (news.authorId.isNotEmpty &&
+              news.authorId != u.uid &&
+              news.authorId != uidBalas) {
+            try {
+              await nt.kirimKe(
                 uidTujuan: news.authorId,
-                judul: 'Komentar baru',
-                isi: '${u.nama}: ${teks.length > 60 ? '${teks.substring(0, 60)}...' : teks}',
-                tipe: 'info',
+                judul: idBalas == null ? 'Komentar baru' : 'Balasan di info Anda',
+                isi: isiNotif,
+                tipe: 'komentar',
                 targetId: news.id,
               );
             } catch (_) {}
@@ -433,6 +518,157 @@ Future<void> bukaKomentar(NewsModel news) async {
           showSnack(false, '', 'Gagal mengirim komentar.');
         }
         setS(() => kirim = false);
+      }
+
+      void mulaiBalas(String idUtama, String nama, String uid) {
+        setS(() {
+          balasId = idUtama;
+          balasNama = nama;
+          balasUid = uid;
+        });
+        ctrl.text = '@$nama ';
+        ctrl.selection = TextSelection.collapsed(offset: ctrl.text.length);
+        fokus.requestFocus();
+      }
+
+      Future<void> hapusKomentar(
+          QueryDocumentSnapshot<Map<String, dynamic>> doc,
+          List<QueryDocumentSnapshot<Map<String, dynamic>>> balasan) async {
+        final b = FirebaseFirestore.instance.batch();
+        b.delete(doc.reference);
+        for (final r in balasan) {
+          b.delete(r.reference);
+        }
+        b.update(ref,
+            {'jumlah_komentar': FieldValue.increment(-(1 + balasan.length))});
+        try {
+          await b.commit();
+        } catch (_) {}
+      }
+
+      Widget aksi(String teks, VoidCallback onTap, {Color? warna}) => InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+              child: Text(teks,
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: warna ?? AppTheme.textSecondary)),
+            ),
+          );
+
+      // Satu komentar (utama atau balasan)
+      Widget butirKomentar(
+        QueryDocumentSnapshot<Map<String, dynamic>> doc, {
+        required bool balasan,
+        required String idUtama,
+        required List<QueryDocumentSnapshot<Map<String, dynamic>>> anak,
+      }) {
+        final d = doc.data();
+        final String uidK = '${d['uid'] ?? ''}';
+        final String namaK = '${d['nama'] ?? 'Warga'}';
+        final milik = uidK == auth.currentUser.value?.uid;
+        final peran = (d['peran'] ?? 'warga') as String;
+        final t = (d['created_at'] as Timestamp?)?.toDate();
+        final reaksi = bacaReaksi(d['reaksi']);
+        final mine = reaksi[auth.currentUser.value?.uid ?? ''];
+        return Padding(
+          padding: EdgeInsets.only(bottom: 8, left: balasan ? 40 : 0),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            AvatarUser(uid: uidK, nama: namaK, radius: balasan ? 14 : 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(14)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Flexible(
+                        child: GestureDetector(
+                          onTap: () => bukaProfil(uidK, nama: namaK),
+                          child: Text(namaK,
+                              softWrap: true,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 13)),
+                        ),
+                      ),
+                      if (peran != 'warga')
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(AppTheme.labelRole(peran),
+                              style: TextStyle(
+                                  fontSize: 10.5, color: Colors.green.shade800)),
+                        ),
+                      if (uidK == news.authorId)
+                        Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                              color: Colors.green.shade50,
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Text('Pemosting',
+                              style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.green.shade800)),
+                        ),
+                    ]),
+                    const SizedBox(height: 3),
+                    Text('${d['isi'] ?? ''}',
+                        style: const TextStyle(fontSize: 13.5, height: 1.35)),
+                  ]),
+                ),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (t != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6, right: 2),
+                      child: Text(AppUtils.formatRelatif(t),
+                          style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                    ),
+                  InkWell(
+                    onTap: () => setReaksiDoc(doc.reference, mine == null ? '👍' : null),
+                    onLongPress: () async {
+                      final e = await pilihEmoji(sekarang: mine);
+                      if (e != null) await setReaksiDoc(doc.reference, e);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 6),
+                      child: Text(mine ?? 'Suka',
+                          style: TextStyle(
+                              fontSize: mine != null ? 16 : 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.blue.shade700)),
+                    ),
+                  ),
+                  aksi('Balas', () => mulaiBalas(idUtama, namaK, uidK)),
+                  if (!milik)
+                    aksi('Chat pribadi',
+                        () => bukaChatPribadi(uid: uidK, nama: namaK),
+                        warna: Colors.green.shade700),
+                  lencanaReaksi(reaksi),
+                  if (!milik)
+                    aksi('Laporkan', () {
+                      laporkan(
+                        tipe: 'komentar',
+                        targetId: doc.id,
+                        targetUid: uidK,
+                        targetNama: namaK,
+                        cuplikan: '${d['isi'] ?? ''}',
+                        targetPath: 'announcements/${news.id}/komentar/${doc.id}',
+                      );
+                    }, warna: Colors.red),
+                  if (milik || auth.isStaff)
+                    aksi('Hapus', () => hapusKomentar(doc, balasan ? [] : anak),
+                        warna: Colors.red),
+                ]),
+              ]),
+            ),
+          ]),
+        );
       }
 
       return Container(
@@ -462,7 +698,7 @@ Future<void> bukaKomentar(NewsModel news) async {
               stream: ref
                   .collection('komentar')
                   .orderBy('created_at', descending: true)
-                  .limit(100)
+                  .limit(200)
                   .snapshots(),
               builder: (context, snap) {
                 if (!snap.hasData) {
@@ -474,135 +710,77 @@ Future<void> bukaKomentar(NewsModel news) async {
                       child: Text('Belum ada komentar. Jadilah yang pertama.',
                           style: TextStyle(color: AppTheme.textSecondary)));
                 }
-                return ListView.builder(
+                // Kelompokkan: komentar utama (terbaru di atas) + balasannya (terlama di atas)
+                final ids = docs.map((e) => e.id).toSet();
+                String? induk(QueryDocumentSnapshot<Map<String, dynamic>> e) {
+                  final p = e.data()['parent_id'];
+                  return (p is String && p.isNotEmpty && ids.contains(p)) ? p : null;
+                }
+
+                final utama = docs.where((e) => induk(e) == null).toList();
+                final Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> anak = {};
+                for (final e in docs.reversed) {
+                  final p = induk(e);
+                  if (p != null) anak.putIfAbsent(p, () => []).add(e);
+                }
+                return ListView(
                   padding: const EdgeInsets.all(12),
-                  itemCount: docs.length,
-                  itemBuilder: (_, i) {
-                    final d = docs[i].data();
-                    final milik = d['uid'] == auth.currentUser.value?.uid;
-                    final peran = (d['peran'] ?? 'warga') as String;
-                    final t = (d['created_at'] as Timestamp?)?.toDate();
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(12)),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              Flexible(
-                                child: GestureDetector(
-                                  onTap: () => bukaProfil('${d['uid'] ?? ''}',
-                                      nama: '${d['nama'] ?? ''}'),
-                                  child: Text('${d['nama'] ?? 'Warga'}',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13))),
-                              ),
-                              if (peran != 'warga')
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 6),
-                                  child: Text(AppTheme.labelRole(peran),
-                                      style: TextStyle(
-                                          fontSize: 10.5,
-                                          color: Colors.green.shade800)),
-                                ),
-                              const Spacer(),
-                              if (t != null)
-                                Text(AppUtils.formatRelatif(t),
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppTheme.textSecondary)),
-                              if (milik || auth.isStaff)
-                                InkWell(
-                                  onTap: () async {
-                                    final b =
-                                        FirebaseFirestore.instance.batch();
-                                    b.delete(docs[i].reference);
-                                    b.update(ref, {
-                                      'jumlah_komentar':
-                                          FieldValue.increment(-1)
-                                    });
-                                    try {
-                                      await b.commit();
-                                    } catch (_) {}
-                                  },
-                                  child: const Padding(
-                                    padding: EdgeInsets.only(left: 8),
-                                    child: Icon(Icons.delete_outline,
-                                        size: 16, color: Colors.red),
-                                  ),
-                                ),
-                            ]),
-                            const SizedBox(height: 4),
-                            Text('${d['isi'] ?? ''}',
-                                style: const TextStyle(fontSize: 13.5)),
-                            const SizedBox(height: 4),
-                            Row(children: [
-                              Builder(builder: (_) {
-                                final reaksi = bacaReaksi(d['reaksi']);
-                                final uidSaya = auth.currentUser.value?.uid ?? '';
-                                final mine = reaksi[uidSaya];
-                                return InkWell(
-                                  onTap: () =>
-                                      setReaksiDoc(docs[i].reference, mine == null ? '👍' : null),
-                                  onLongPress: () async {
-                                    final e = await pilihEmoji(sekarang: mine);
-                                    if (e != null) await setReaksiDoc(docs[i].reference, e);
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
-                                    child: Text(mine ?? 'Suka 👍',
-                                        style: TextStyle(
-                                            fontSize: mine != null ? 17 : 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: Colors.blue.shade700)),
-                                  ),
-                                );
-                              }),
-                              const SizedBox(width: 8),
-                              lencanaReaksi(bacaReaksi(d['reaksi'])),
-                              const Spacer(),
-                              if (!milik)
-                                InkWell(
-                                  onTap: () => laporkan(
-                                    tipe: 'komentar',
-                                    targetId: docs[i].id,
-                                    targetUid: '${d['uid'] ?? ''}',
-                                    targetNama: '${d['nama'] ?? 'Warga'}',
-                                    cuplikan: '${d['isi'] ?? ''}',
-                                    targetPath: 'announcements/${news.id}/komentar/${docs[i].id}',
-                                  ),
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(2),
-                                    child: Text('Laporkan',
-                                        style: TextStyle(fontSize: 11, color: Colors.red)),
-                                  ),
-                                ),
-                            ]),
-                          ]),
-                    );
-                  },
+                  children: [
+                    for (final k in utama) ...[
+                      butirKomentar(k,
+                          balasan: false,
+                          idUtama: k.id,
+                          anak: anak[k.id] ?? const []),
+                      for (final r in anak[k.id] ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                        butirKomentar(r,
+                            balasan: true, idUtama: k.id, anak: const []),
+                      const SizedBox(height: 4),
+                    ],
+                  ],
                 );
               },
             ),
           ),
           const Divider(height: 1),
+          if (balasId != null)
+            Container(
+              color: Colors.grey.shade100,
+              padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+              child: Row(children: [
+                Expanded(
+                  child: Text('Membalas $balasNama',
+                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () {
+                    setS(() {
+                      balasId = null;
+                      balasNama = '';
+                      balasUid = '';
+                    });
+                    ctrl.clear();
+                  },
+                ),
+              ]),
+            ),
           Padding(
             padding: const EdgeInsets.all(8),
             child: Row(children: [
               Expanded(
                 child: TextField(
                   controller: ctrl,
+                  focusNode: fokus,
                   maxLength: 300,
                   minLines: 1,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                      hintText: 'Tulis komentar sopan...',
+                  decoration: InputDecoration(
+                      hintText: balasId == null
+                          ? 'Tulis komentar sopan...'
+                          : 'Tulis balasan...',
                       counterText: '',
-                      border: OutlineInputBorder()),
+                      border: const OutlineInputBorder()),
                 ),
               ),
               IconButton(
