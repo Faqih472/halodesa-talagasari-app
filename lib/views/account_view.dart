@@ -13,6 +13,7 @@
 // ============================================================
 
 import '../core/tema_app.dart';
+import '../core/feature_flags.dart';
 import 'tema_view.dart';
 import 'dart:io';
 
@@ -205,8 +206,7 @@ class TabSettingsView extends StatelessWidget {
                     _actionTile(Icons.home_outlined, 'acc_address'.tr,
                         'acc_address_sub'.tr, primary,
                         onTap: () => Get.to(() => const AlamatSayaView())),
-                    if (role == 'warga')
-                      _actionTile(
+                    _actionTile(
                           Icons.verified_user_outlined,
                           'verify_title'.tr,
                           verified
@@ -217,8 +217,7 @@ class TabSettingsView extends StatelessWidget {
                           verified ? Colors.green.shade700 : primary,
                           onTap: () => Get.to(() => const KtpVerifikasiView())
                               ?.then((_) => cmpCtrl.fetchMyKtp())),
-                    if (role == 'warga')
-                      _actionTile(Icons.assignment_outlined, 'acc_my_info'.tr,
+                    _actionTile(Icons.assignment_outlined, 'acc_my_info'.tr,
                           'acc_my_info_sub'.tr, primary,
                           onTap: () => Get.to(() => const TabMyRequestView())),
                   ],
@@ -226,24 +225,31 @@ class TabSettingsView extends StatelessWidget {
               ),
 
               // ── JASA SAYA (khusus warga) ──
-              if (role == 'warga') ...[
-                SectionTitle('sec_my_service'.tr),
-                FadeSlideIn(
-                  delay: const Duration(milliseconds: 120),
-                  child: _actionTile(Icons.handyman_outlined,
-                      'acc_my_service'.tr, 'acc_my_service_sub'.tr, primary,
-                      onTap: () => Get.to(() => const DasborJasaView())),
+              // [HIDDEN-FITUR] Dasbor Jasa hanya di mode lanjutan.
+              if (role == 'warga')
+                HiddenFitur(
+                  child: Column(children: [
+                    SectionTitle('sec_my_service'.tr),
+                    FadeSlideIn(
+                      delay: const Duration(milliseconds: 120),
+                      child: _actionTile(Icons.handyman_outlined,
+                          'acc_my_service'.tr, 'acc_my_service_sub'.tr, primary,
+                          onTap: () => Get.to(() => const DasborJasaView())),
+                    ),
+                  ]),
                 ),
-              ],
 
-              // ── STATISTIK (Admin & Kades) ──
+              // ── ALAT ADMIN ──
               if (role != 'warga') ...[
                 SectionTitle('sec_admin'.tr),
-                FadeSlideIn(
-                  delay: const Duration(milliseconds: 120),
-                  child: _actionTile(Icons.bar_chart_outlined,
-                      'stat_title'.tr, 'stat_sub'.tr, primary,
-                      onTap: () => Get.to(() => const StatistikView())),
+                // [HIDDEN-FITUR] Statistik Desa hanya di mode lanjutan.
+                HiddenFitur(
+                  child: FadeSlideIn(
+                    delay: const Duration(milliseconds: 120),
+                    child: _actionTile(Icons.bar_chart_outlined,
+                        'stat_title'.tr, 'stat_sub'.tr, primary,
+                        onTap: () => Get.to(() => const StatistikView())),
+                  ),
                 ),
                 _actionTile(Icons.history, 'hub_audit'.tr, 'audit_sub'.tr, primary,
                     onTap: () => Get.to(() => const AuditLogView())),
@@ -270,7 +276,6 @@ class TabSettingsView extends StatelessWidget {
                         UkuranHurufView.labelSkala(AppSettings.fontScale.value),
                         primary,
                         onTap: () => Get.to(() => const UkuranHurufView())),
-                    _switchTile(authCtrl, primary),
                   ],
                 ),
               ),
@@ -284,15 +289,18 @@ class TabSettingsView extends StatelessWidget {
                       'Apa yang boleh dan tidak boleh. Ranah: Desa Talagasari saja',
                       primary,
                       onTap: () => Get.to(() => const AturanKomunitasView())),
-                  _actionTile(Icons.storefront_outlined, 'Panduan Lapak UMKM',
-                      'Cara membuka usaha dan berbelanja dari warga', primary,
-                      onTap: () => Get.to(() => const PanduanLapakView())),
+                  // [HIDDEN-FITUR] Panduan Lapak UMKM
+                  HiddenFitur(
+                    child: _actionTile(Icons.storefront_outlined, 'Panduan Lapak UMKM',
+                        'Cara membuka usaha dan berbelanja dari warga', primary,
+                        onTap: () => Get.to(() => const PanduanLapakView())),
+                  ),
                   _actionTile(Icons.support_agent_outlined,
                       'acc_help_center'.tr, 'acc_help_center_sub'.tr, primary,
                       onTap: () => Get.to(() => const PusatBantuanView())),
                   _actionTile(Icons.star_rate_rounded, 'Nilai & Beri Saran',
                       role == 'warga'
-                          ? 'Nilai aplikasi, Admin, atau Kepala Desa'
+                          ? 'Nilai aplikasi atau pelayanan Admin Desa'
                           : 'Nilai aplikasi dan kirim saran pengembangan',
                       primary,
                       onTap: () => Get.to(() => const BeriUmpanBalikView())),
@@ -419,27 +427,8 @@ class TabSettingsView extends StatelessWidget {
     );
   }
 
-  Widget _switchTile(AuthController authCtrl, Color primary) {
-    return Obx(() => Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          decoration: kartuTalagasari(radius: 18),
-          child: Material(color: Colors.transparent, child: SwitchListTile(
-            value: authCtrl.rememberMeEnabled.value,
-            onChanged: (v) => authCtrl.toggleRememberMe(v),
-            activeColor: primary,
-            secondary: _kotakIkon(Icons.bolt, primary),
-            title: Text('acc_quick_login'.tr,
-                style: const TextStyle(
-                    fontSize: 14.5, fontWeight: FontWeight.w600)),
-            subtitle: Text('acc_quick_login_sub'.tr,
-                style: TextStyle(
-                    fontSize: 12, color: AppTheme.textSecondary)),
-          )),
-        ));
-  }
-
   void _konfirmasiLogout(AuthController authCtrl) {
-    final bool loginCepat = authCtrl.rememberMeEnabled.value;
+    const bool loginCepat = false; // logout selalu langsung ke halaman login
     Get.dialog(
       AlertDialog(
         title: Text('logout_title'.tr),
@@ -481,28 +470,12 @@ class _ProfilSayaViewState extends State<ProfilSayaView> {
   late final TextEditingController _telpCtrl;
   String? _gender;
   DateTime? _tglLahir;
-  String _panggilan = '';
-
-  List<String> get _kataNama => UserModel.kataDariNama(_namaCtrl.text);
-
-  void _selaraskanPanggilan() {
-    final kata = _kataNama;
-    if (kata.isEmpty) {
-      _panggilan = '';
-    } else if (!kata.contains(_panggilan)) {
-      _panggilan = kata.first;
-    }
-  }
-
   @override
   void initState() {
     super.initState();
     Get.find<FotoProfilController>().fetchSaya();
     final u = _authCtrl.currentUser.value;
     _namaCtrl = TextEditingController(text: u?.nama ?? '');
-    _panggilan = u?.panggilan ?? '';
-    _selaraskanPanggilan();
-    _namaCtrl.addListener(() => setState(_selaraskanPanggilan));
     _bioCtrl = TextEditingController(text: u?.bio ?? '');
     _telpCtrl = TextEditingController(text: u?.nomorTelepon ?? '');
     _gender = (u?.jenisKelamin.isNotEmpty ?? false) ? u!.jenisKelamin : null;
@@ -581,7 +554,6 @@ class _ProfilSayaViewState extends State<ProfilSayaView> {
     if (!_formKey.currentState!.validate()) return;
     final ok = await _authCtrl.updateProfil(
       nama: _namaCtrl.text,
-      namaPanggilan: _panggilan,
       nomorTelepon: _telpCtrl.text,
       bio: _bioCtrl.text,
       jenisKelamin: _gender,
@@ -690,25 +662,8 @@ class _ProfilSayaViewState extends State<ProfilSayaView> {
                         validator: (v) =>
                             AppUtils.validateRequired(v, label: 'Nama'),
                         decoration: InputDecoration(
-                            labelText: 'profile_name'.tr,
+                            labelText: 'Nama Lengkap',
                             prefixIcon: const Icon(Icons.person_outlined)),
-                      ),
-                      const SizedBox(height: 14),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey('panggilan_${_namaCtrl.text}'),
-                        value: _kataNama.contains(_panggilan) ? _panggilan : null,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Nama panggilan (wajib)',
-                          helperText: 'Pilih salah satu kata dari nama asli Anda',
-                          prefixIcon: Icon(Icons.badge_outlined),
-                        ),
-                        items: _kataNama
-                            .map((k) => DropdownMenuItem(value: k, child: Text(k)))
-                            .toList(),
-                        validator: (v) =>
-                            (v == null || v.isEmpty) ? 'Pilih nama panggilan' : null,
-                        onChanged: (v) => setState(() => _panggilan = v ?? _panggilan),
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
