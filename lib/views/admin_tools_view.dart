@@ -15,6 +15,7 @@ import '../controllers/complaint_controller.dart';
 import '../controllers/data_controller.dart';
 import '../controllers/village_controller.dart';
 import '../core/core.dart';
+import '../core/feature_flags.dart';
 import '../core/models.dart';
 import '../core/models_extra.dart';
 import '../core/ui_helpers.dart';
@@ -337,18 +338,29 @@ class AuditLogView extends StatefulWidget {
 class _AuditLogViewState extends State<AuditLogView> {
   String _filter = 'semua';
 
-  static const _opsi = <MapEntry<String, String>>[
+  // Chip untuk fitur skripsi (selalu tampil)
+  static const _opsiDasar = <MapEntry<String, String>>[
     MapEntry('semua', 'Semua'),
     MapEntry('tolak', 'Penolakan'),
     MapEntry('informasi', 'Informasi'),
-    MapEntry('jasa', 'Jasa'),
-    MapEntry('pengaduan', 'Pengaduan'),
-    MapEntry('ktp', 'KTP'),
-    MapEntry('surat', 'Surat'),
-    MapEntry('sos', 'SOS'),
+    MapEntry('ktp', 'Verifikasi'),
   ];
 
+  // [HIDDEN-FITUR] Chip milik fitur lanjutan, hanya saat mode terbuka
+  static const _opsiHidden = <MapEntry<String, String>>[
+    MapEntry('jasa', 'Jasa'),
+    MapEntry('pengaduan', 'Pengaduan'),
+    MapEntry('surat', 'Surat'),
+  ];
+
+  List<MapEntry<String, String>> get _opsi => [
+        ..._opsiDasar,
+        if (FiturLanjutan.aktif) ..._opsiHidden,
+      ];
+
   bool _lolos(AuditModel a) {
+    // [HIDDEN-FITUR] Log milik fitur hidden hanya tampil saat mode terbuka
+    if (a.hidden && !FiturLanjutan.aktif) return false;
     if (_filter == 'semua') return true;
     if (_filter == 'tolak') return a.penolakan;
     return a.targetTipe == _filter;
@@ -362,7 +374,13 @@ class _AuditLogViewState extends State<AuditLogView> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(title: Text('hub_audit'.tr), backgroundColor: primary),
-      body: Column(
+      body: Obx(() {
+        // Baca status mode lanjutan agar tampilan ikut berubah
+        final lanjutan = FiturLanjutan.aktif;
+        if (!lanjutan && _filter != 'semua' && !_opsi.any((o) => o.key == _filter)) {
+          _filter = 'semua';
+        }
+        return Column(
         children: [
           Container(
             color: AppTheme.surface,
@@ -463,7 +481,8 @@ class _AuditLogViewState extends State<AuditLogView> {
             ),
           ),
         ],
-      ),
+        );
+      }),
     );
   }
 }
