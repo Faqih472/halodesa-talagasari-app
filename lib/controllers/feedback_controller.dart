@@ -3,8 +3,8 @@
 //
 // Warga dapat menilai:
 //   • Aplikasi            (error, lambat, fitur tidak berguna, dst.)
-//   • Pelayanan Admin     (dibaca Kades)
-//   • Pelayanan Kades     (dibaca Admin)
+//   • Pelayanan Admin Desa (dibaca Admin)
+// (Role Kades sudah dihapus, jadi tidak ada lagi penilaian Pelayanan Kades.)
 // Penilaian pelayanan hanya untuk warga TERVERIFIKASI (anti akun palsu),
 // maksimal 1x per target per 14 hari (anti spam), dan boleh anonim terhadap
 // petugas. Data otomatis dihapus setelah 180 hari.
@@ -40,8 +40,7 @@ class FeedbackController extends GetxController {
   /// Target yang boleh dibaca oleh peran yang sedang login
   List<String> get targetDibaca {
     final role = _auth.role;
-    if (role == 'admin') return ['kades', 'aplikasi'];
-    if (role == 'kades') return ['admin', 'aplikasi'];
+    if (role == 'admin') return ['aplikasi', 'admin'];
     return const [];
   }
 
@@ -113,11 +112,7 @@ class FeedbackController extends GetxController {
 
       // Beri tahu hanya untuk nilai rendah (supaya tidak jadi spam notifikasi)
       if (rating <= 2) {
-        final penerima = target == 'admin'
-            ? ['kades']
-            : target == 'kades'
-                ? ['admin']
-                : ['admin', 'kades'];
+        final penerima = ['admin'];
         await notifPeran(penerima,
             judul: 'Umpan Balik Nilai Rendah',
             isi:
