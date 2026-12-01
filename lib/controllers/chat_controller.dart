@@ -5,9 +5,9 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart' show Icon, Icons, EdgeInsets;
 import 'package:get/get.dart';
 
+import '../core/feature_flags.dart';
 import '../core/models.dart';
 import 'auth_controller.dart';
 import 'village_controller.dart' show RetensiService;
@@ -85,8 +85,13 @@ class ChatController extends GetxController {
   int get totalUnread {
     final myUid = _authCtrl.currentUser.value?.uid;
     if (myUid == null) return 0;
-    return daftarChat.fold<int>(0, (sum, r) => sum + r.unreadUntuk(myUid));
+    return daftarChatTampil.fold<int>(0, (sum, r) => sum + r.unreadUntuk(myUid));
   }
+
+  /// Mode skripsi: hanya chat pribadi. Chat jasa/lapak ([HIDDEN-FITUR]) disembunyikan.
+  List<ChatRoomModel> get daftarChatTampil => daftarChat
+      .where((r) => FiturLanjutan.aktif || r.konteks == 'pribadi')
+      .toList();
 
   // ─── Buka room yang sudah ada, atau buat baru bila belum ─
   Future<ChatRoomModel> bukaAtauBuatRoom({
@@ -134,6 +139,7 @@ class ChatController extends GetxController {
     String isi, {
     required String otherUid,
     bool notif = true,
+    String konteks = 'pribadi', // 'layanan' untuk chat jasa/lapak [HIDDEN-FITUR]
   }) async {
     final teks = isi.trim();
     if (teks.isEmpty) return;
@@ -154,6 +160,7 @@ class ChatController extends GetxController {
       'pesan_terakhir': teks,
       'waktu_terakhir': Timestamp.fromDate(DateTime.now()),
       'id_pengirim_terakhir': myUid,
+      'konteks': konteks,
       'unread_count.$otherUid': FieldValue.increment(1),
     });
 
@@ -170,10 +177,45 @@ class ChatController extends GetxController {
         uidTujuan: otherUid,
         judul: 'Pesan baru dari ${_authCtrl.currentUser.value?.nama ?? ''}',
         isi: teks,
-        tipe: 'chat',
+        // chat pribadi = 'chat' (tampil di mode skripsi); chat jasa/lapak = 'chat_layanan' (hidden)
+        tipe: konteks == 'pribadi' ? 'chat' : 'chat_layanan',
         targetId: roomId,
       );
     } catch (_) {}
+  }
+
+  // ─── Hapus pesan milik sendiri ────────────────────────────
+  Future<bool> hapusPesan(String roomId, String msgId) async {
+    final myUid = _authCtrl.currentUser.value?.uid;
+    if (myUid == null) return false;
+    final roomRef = _firestore.collection('chat_rooms').doc(roomId);
+    try {
+      final msgRef = roomRef.collection('messages').doc(msgId);
+      final snap = await msgRef.get();
+      if (!snap.exists || snap.data()?['idPengirim'] != myUid) return false;
+      await msgRef.delete();
+
+      // Perbarui pratinjau pesan terakhir di daftar chat
+      final last = await roomRef
+          .collection('messages')
+          .orderBy('waktu', descending: true)
+          .limit(1)
+          .get();
+      if (last.docs.isEmpty) {
+        await roomRef.update({'pesan_terakhir': '', 'id_pengirim_terakhir': ''});
+      } else {
+        final d = last.docs.first.data();
+        await roomRef.update({
+          'pesan_terakhir': d['isi'] ?? '',
+          'waktu_terakhir': d['waktu'],
+          'id_pengirim_terakhir': d['idPengirim'] ?? '',
+        });
+      }
+      return true;
+    } catch (e) {
+      errorMsg.value = 'Gagal menghapus pesan: $e';
+      return false;
+    }
   }
 
   // ─── Tandai seluruh pesan masuk sebagai sudah dibaca ─────
@@ -221,6 +263,12 @@ class NotificationController extends GetxController {
   final RxList<AppNotification> daftar = <AppNotification>[].obs;
   final RxInt unreadCount = 0.obs;
 
+  /// Notifikasi yang boleh tampil: di mode skripsi hanya notifikasi info warga.
+  /// Baca di dalam Obx supaya ikut berubah saat hidden fitur dibuka.
+  List<AppNotification> get daftarTampil =>
+      daftar.where((n) => FiturLanjutan.notifTampil(n.tipe)).toList();
+  int get unreadTampil => daftarTampil.where((n) => !n.dibaca).length;
+
   StreamSubscription? _sub;
   bool _sudahMuat = false;
 
@@ -262,23 +310,6 @@ class NotificationController extends GetxController {
         .listen((snap) {
       final list =
           snap.docs.map((d) => AppNotification.fromFirestore(d)).toList();
-      // Banner dalam-aplikasi untuk notifikasi baru (gratis, tanpa push)
-      if (_sudahMuat) {
-        for (final c in snap.docChanges) {
-          if (c.type == DocumentChangeType.added &&
-              !c.doc.metadata.hasPendingWrites) {
-            final n = AppNotification.fromFirestore(c.doc);
-            if (!n.dibaca) {
-              Get.snackbar(n.judul, n.isi,
-                  snackPosition: SnackPosition.TOP,
-                  margin: const EdgeInsets.all(12),
-                  borderRadius: 12,
-                  duration: const Duration(seconds: 4),
-                  icon: const Icon(Icons.notifications_active_outlined));
-            }
-          }
-        }
-      }
       _sudahMuat = true;
       daftar.value = list;
       unreadCount.value = list.where((n) => !n.dibaca).length;
@@ -338,7 +369,7 @@ class NotificationController extends GetxController {
     if (uid == null) return;
     try {
       final batch = _firestore.batch();
-      for (final n in daftar.where((n) => !n.dibaca)) {
+      for (final n in daftarTampil.where((n) => !n.dibaca)) {
         batch.update(
           _firestore
               .collection('users')
