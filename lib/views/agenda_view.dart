@@ -1,3 +1,5 @@
+// [HIDDEN-FITUR] SELURUH FILE INI = Agenda Desa. Bukan bagian skripsi (aplikasi lanjutan).
+// Hanya tampil setelah usap ke atas 2x di navbar. Lihat lib/core/feature_flags.dart
 // ============================================================
 // agenda_view.dart — AGENDA DESA TALAGASARI
 //
@@ -1600,7 +1602,7 @@ class _UsulAgendaViewState extends State<UsulAgendaView> {
         'created_at': Timestamp.now(),
       });
       notifPeran(['admin', 'kades'],
-          judul: 'Usulan kegiatan dari warga', isi: _judul.text.trim(), tipe: 'info');
+          judul: 'Usulan kegiatan dari warga', isi: _judul.text.trim(), tipe: 'agenda');
       Get.back();
       showSnack(true, 'Usulan terkirim. Perangkat desa akan menilai.', '');
     } catch (_) {
