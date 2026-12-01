@@ -67,21 +67,18 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
       c.text = v is List ? v.map((e) => '$e').join('\n') : '$v';
     });
   }
-  String contohJudulTerakhir = '';
-  String contohIsiTerakhir = '';
+  // Contoh aktif: mengikuti pilihan terakhir (jenis ATAU kategori).
+  // Hanya diisikan ke kolom saat tombol "Contoh" diketuk.
+  String contohJudulAktif = jenisInfo.first.contohJudul;
+  String contohIsiAktif = jenisInfo.first.contohIsi;
+  int prioritas = edit?.prioritas ?? 0; // khusus Admin
 
   void pilihJenis(JenisInfo j, void Function(void Function()) setSheet) {
     setSheet(() {
       jenis = j.id;
       kategori = j.kategori;
-      if (judulCtrl.text.trim().isEmpty || judulCtrl.text == contohJudulTerakhir) {
-        judulCtrl.text = j.contohJudul;
-      }
-      if (isiCtrl.text.trim().isEmpty || isiCtrl.text == contohIsiTerakhir) {
-        isiCtrl.text = j.contohIsi;
-      }
-      contohJudulTerakhir = j.contohJudul;
-      contohIsiTerakhir = j.contohIsi;
+      contohJudulAktif = j.contohJudul;
+      contohIsiAktif = j.contohIsi;
       berlaku = DateTime.now().add(Duration(days: j.hari));
       berlaku = DateTime(berlaku!.year, berlaku!.month, berlaku!.day, 23, 59);
     });
@@ -105,11 +102,30 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
         ]),
       );
 
-  if (!modeEdit) {
-    judulCtrl.text = jenisInfo.first.contohJudul;
-    isiCtrl.text = jenisInfo.first.contohIsi;
-    contohJudulTerakhir = judulCtrl.text;
-    contohIsiTerakhir = isiCtrl.text;
+  if (modeEdit) {
+    contohJudulAktif = jenisDari(jenis).contohJudul;
+    contohIsiAktif = jenisDari(jenis).contohIsi;
+  }
+
+  // Isi kolom judul + isi dengan contoh. Bila sudah ada tulisan sendiri, tanya dulu.
+  Future<void> isiContoh(void Function(void Function()) setSheet) async {
+    final adaTulisan =
+        judulCtrl.text.trim().isNotEmpty || isiCtrl.text.trim().isNotEmpty;
+    if (adaTulisan) {
+      final ya = await Get.dialog<bool>(AlertDialog(
+        title: const Text('Ganti dengan contoh?'),
+        content: const Text('Judul dan isi yang sudah Anda tulis akan diganti dengan contoh.'),
+        actions: [
+          TextButton(onPressed: () => Get.back(result: false), child: const Text('Batal')),
+          TextButton(onPressed: () => Get.back(result: true), child: const Text('Ganti')),
+        ],
+      ));
+      if (ya != true) return;
+    }
+    setSheet(() {
+      judulCtrl.text = contohJudulAktif;
+      isiCtrl.text = contohIsiAktif;
+    });
   }
   await Get.bottomSheet(
     StatefulBuilder(
@@ -190,7 +206,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                         fontSize: 12, color: AppTheme.textSecondary),
                   ),
                   if (!modeEdit) ...[
-                    bag(1, 'Pilih jenis info', 'Ketuk satu. Judul dan isi contoh langsung terisi, bisa Anda ubah.', primary),
+                    bag(1, 'Pilih jenis info', 'Ketuk satu jenis info.', primary),
                     PilihJenisInfo(terpilih: jenis, onPilih: (j) => pilihJenis(j, setSheet)),
                   ],
                   bag(modeEdit ? 1 : 2, 'Kategori', 'Terisi otomatis sesuai jenis. Boleh diganti.', primary),
@@ -203,14 +219,8 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                           kategori = v;
                           final c = contohKategori[v];
                           if (c != null) {
-                            if (judulCtrl.text.trim().isEmpty || judulCtrl.text == contohJudulTerakhir) {
-                              judulCtrl.text = c.$1;
-                            }
-                            if (isiCtrl.text.trim().isEmpty || isiCtrl.text == contohIsiTerakhir) {
-                              isiCtrl.text = c.$2;
-                            }
-                            contohJudulTerakhir = c.$1;
-                            contohIsiTerakhir = c.$2;
+                            contohJudulAktif = c.$1;
+                            contohIsiAktif = c.$2;
                           }
                         });
                       }
@@ -280,14 +290,14 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                       ),
                     ),
                   ],
-                  bag(modeEdit ? 2 : 3, 'Tulis infonya', 'Contoh sudah diisi supaya mudah. Ubah sesuai kebutuhan Anda.', primary),
+                  bag(modeEdit ? 2 : 3, 'Tulis infonya', modeEdit ? '' : 'Bingung menulisnya? Ketuk "Contoh" di bawah kolom isi.', primary),
                   TextFormField(
                     controller: judulCtrl,
                     validator: (v) =>
                         AppUtils.validateRequired(v, label: 'Judul'),
                     decoration: InputDecoration(
                       labelText: 'Judul',
-                      hintText: jenisDari(jenis).contohJudul,
+                      hintText: contohJudulAktif,
                       prefixIcon: Icon(Icons.title),
                     ),
                   ),
@@ -303,11 +313,28 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                     },
                     decoration: InputDecoration(
                       labelText: 'Isi Informasi',
-                      hintText: jenisDari(jenis).contohIsi,
+                      hintText: contohIsiAktif,
                       prefixIcon: Icon(Icons.description_outlined),
                       alignLabelWithHint: true,
                     ),
                   ),
+                  if (!modeEdit)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () => isiContoh(setSheet),
+                        icon: const Icon(Icons.lightbulb_outline, size: 14),
+                        label: const Text('Contoh', style: TextStyle(fontSize: 12)),
+                        style: TextButton.styleFrom(
+                          foregroundColor: primary,
+                          backgroundColor: Colors.transparent,
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    ),
                   for (final f in jenisDari(jenis).ekstra)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -333,10 +360,16 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                     },
                   ),
                   ...[
-                    bag(modeEdit ? 5 : 5, 'Warna kartu', 'Pilih warna supaya info Anda menarik perhatian. "Otomatis" mengikuti jenis.', primary),
+                    bag(modeEdit ? 4 : 5, 'Warna kartu', 'Pilih warna supaya info Anda menarik perhatian. "Otomatis" mengikuti jenis.', primary),
                     PilihTemaInfo(tema: tema, onPilih: (v) => setSheet(() => tema = v)),
                   ],
-                  bag(modeEdit ? 4 : 6, 'Lokasi dan masa tayang', 'Lokasi opsional. Masa tayang wajib.', primary),
+                  if (staf) ...[
+                    bag(modeEdit ? 5 : 6, 'Tingkat kepentingan',
+                        'Info Penting dan Sangat Penting tampil paling atas di Beranda.', primary),
+                    PilihPrioritasInfo(
+                        nilai: prioritas, onPilih: (v) => setSheet(() => prioritas = v)),
+                  ],
+                  bag(modeEdit ? (staf ? 6 : 5) : (staf ? 7 : 6), 'Lokasi dan masa tayang', 'Lokasi opsional. Masa tayang wajib.', primary),
                   SwitchListTile(
                     value: pakaiLokasi,
                     onChanged: (v) => setSheet(() => pakaiLokasi = v),
@@ -500,6 +533,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                                       lokasiNama: namaI,
                                       ekstra: ek,
                                       tema: tema,
+                                      prioritas: prioritas,
                                     );
                                     if (ok && dataCtrl.perluAccUlang) {
                                       pesan =
@@ -535,6 +569,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                                       lng: lngI,
                                       lokasiNama: namaI,
                                       tambahan: tambahan,
+                                      prioritas: prioritas,
                                     );
                                     pesan = simpanDraft
                                         ? 'Disimpan sebagai draf (lihat tab Tertunda).'

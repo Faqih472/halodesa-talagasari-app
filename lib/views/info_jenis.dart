@@ -266,6 +266,68 @@ class PilihJenisInfo extends StatelessWidget {
   }
 }
 
+/// Pilihan tingkat kepentingan info (khusus Admin). 0 biasa, 1 penting, 2 sangat penting.
+class PilihPrioritasInfo extends StatelessWidget {
+  final int nilai;
+  final ValueChanged<int> onPilih;
+  const PilihPrioritasInfo({super.key, required this.nilai, required this.onPilih});
+
+  static Color warna(int p) =>
+      p >= 2 ? Colors.red.shade700 : (p == 1 ? Colors.orange.shade800 : Colors.grey.shade600);
+
+  static IconData ikon(int p) => p >= 2
+      ? Icons.priority_high_rounded
+      : (p == 1 ? Icons.push_pin_outlined : Icons.horizontal_rule_rounded);
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(spacing: 8, runSpacing: 6, children: [
+      for (int p = 0; p <= 2; p++)
+        ChoiceChip(
+          avatar: Icon(ikon(p), size: 16, color: nilai == p ? Colors.white : warna(p)),
+          label: Text(NewsModel.labelPrioritas(p),
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: nilai == p ? Colors.white : AppTheme.textPrimary)),
+          selected: nilai == p,
+          selectedColor: warna(p),
+          showCheckmark: false,
+          onSelected: (_) => onPilih(p),
+        ),
+    ]);
+  }
+}
+
+/// Lencana kecil "Penting" / "Sangat Penting" di kartu Beranda.
+class BadgePrioritas extends StatelessWidget {
+  final int prioritas;
+  const BadgePrioritas({super.key, required this.prioritas});
+
+  @override
+  Widget build(BuildContext context) {
+    if (prioritas <= 0) return const SizedBox.shrink();
+    final w = PilihPrioritasInfo.warna(prioritas);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+            color: w.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: w.withOpacity(0.5))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(PilihPrioritasInfo.ikon(prioritas), size: 13, color: w),
+          const SizedBox(width: 4),
+          Text(NewsModel.labelPrioritas(prioritas).toUpperCase(),
+              style: TextStyle(
+                  fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.4, color: w)),
+        ]),
+      ),
+    );
+  }
+}
+
 class PilihTemaInfo extends StatelessWidget {
   final String tema;
   final ValueChanged<String> onPilih;

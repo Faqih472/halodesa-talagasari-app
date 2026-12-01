@@ -20,6 +20,7 @@ import '../core/ui_helpers.dart';
 import 'admin_tools_view.dart' show LaporanJasaTab, FotoStaffTab, LowonganStaffTab, HapusStaffTab;
 import 'complaint_view.dart';
 import 'info_form_view.dart';
+import 'info_jenis.dart' show PilihPrioritasInfo;
 import 'jasa_view.dart' show AdminJasaTab;
 import 'lapak_view.dart' show LapakStaffTab;
 import 'moderasi_view.dart' show ModerasiTab;
@@ -624,8 +625,9 @@ class _TabManageViewState extends State<TabManageView> {
     final bool kirimKeKades = role == 'admin' && isSensitif;
 
     DateTime? berlaku = news.berlakuSampai;
+    int prioritas = news.prioritas;
     Get.dialog(
-      AlertDialog(
+      StatefulBuilder(builder: (ctx, setD) => AlertDialog(
         title: Text(kirimKeKades ? 'Kirim ke Kepala Desa?' : 'Setujui & Publish?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -643,6 +645,15 @@ class _TabManageViewState extends State<TabManageView> {
                 initial: berlaku,
                 onChanged: (d) => berlaku = d,
               ),
+              const SizedBox(height: 14),
+              const Text('Tingkat kepentingan',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+              const SizedBox(height: 6),
+              PilihPrioritasInfo(
+                  nilai: prioritas, onPilih: (v) => setD(() => prioritas = v)),
+              const SizedBox(height: 4),
+              Text('Penting = tampil paling atas di Beranda.',
+                  style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
             ],
           ],
         ),
@@ -662,7 +673,8 @@ class _TabManageViewState extends State<TabManageView> {
               if (kirimKeKades) {
                 ok = await dataCtrl.kirimKeKades(news.id);
               } else {
-                ok = await dataCtrl.approveNews(news.id, berlakuSampai: berlaku);
+                ok = await dataCtrl.approveNews(news.id,
+                    berlakuSampai: berlaku, prioritas: prioritas);
               }
               Get.snackbar(
                 ok ? 'Berhasil ✅' : 'Gagal',
@@ -682,7 +694,7 @@ class _TabManageViewState extends State<TabManageView> {
             child: Text(kirimKeKades ? 'Kirim' : 'Publish'),
           ),
         ],
-      ),
+      )),
     );
   }
 

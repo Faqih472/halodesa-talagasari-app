@@ -65,7 +65,8 @@ class DataController extends GetxController {
       publishedNews.value = snapshot.docs
           .map((d) => NewsModel.fromFirestore(d))
           .where((n) => !n.kadaluarsa && !n.permanen)
-          .toList();
+          .toList()
+        ..sort(NewsModel.bandingBeranda);
     } catch (e) {
       // Coba tanpa orderBy jika index belum ada
       try {
@@ -76,7 +77,8 @@ class DataController extends GetxController {
         publishedNews.value = snapshot.docs
             .map((d) => NewsModel.fromFirestore(d))
             .where((n) => !n.kadaluarsa && !n.permanen)
-            .toList();
+            .toList()
+          ..sort(NewsModel.bandingBeranda);
       } catch (e2) {
         errorMsg.value = 'Gagal memuat informasi: $e2';
       }
@@ -276,6 +278,7 @@ class DataController extends GetxController {
     double? lng,
     String lokasiNama = '',
     Map<String, dynamic> tambahan = const {},
+    int prioritas = 0,
   }) async {
     try {
       isSubmitting.value = true;
@@ -321,6 +324,7 @@ class DataController extends GetxController {
         'lng': lng ?? 0,
         ...tambahan,
         'lokasi_nama': lokasiNama.trim(), // teks lokasi tetap tersimpan tanpa titik peta
+        'prioritas': prioritas.clamp(0, 2),
         'alasan_penolakan': null,
         'created_at': Timestamp.fromDate(DateTime.now()),
         'published_at':
@@ -360,7 +364,7 @@ class DataController extends GetxController {
   }
 
   // ─── APPROVE: Publish konten ──────────────────────────────
-  Future<bool> approveNews(String docId, {DateTime? berlakuSampai}) async {
+  Future<bool> approveNews(String docId, {DateTime? berlakuSampai, int? prioritas}) async {
     try {
       final uid = _authCtrl.currentUser.value?.uid;
       final before = await _firestore.collection('announcements').doc(docId).get();
@@ -385,6 +389,7 @@ class DataController extends GetxController {
         'approved_by_uid': uid,
         if (berlakuSampai != null)
           'berlaku_sampai': Timestamp.fromDate(berlakuSampai),
+        if (prioritas != null) 'prioritas': prioritas.clamp(0, 2),
       });
       await AuditLog.catat(
           aksi: 'Menyetujui informasi',
@@ -583,6 +588,7 @@ class DataController extends GetxController {
     String lokasiNama = '',
     Map<String, dynamic>? ekstra,
     String? tema,
+    int? prioritas,
   }) async {
     try {
       isSubmitting.value = true;
@@ -613,6 +619,7 @@ class DataController extends GetxController {
         'lokasi_nama': lokasiNama.trim(), // teks lokasi tetap tersimpan tanpa titik peta
         if (ekstra != null) 'ekstra': ekstra,
         if (tema != null) 'tema': tema,
+        if (prioritas != null) 'prioritas': prioritas.clamp(0, 2),
         if (butuhAccUlang) 'status': 'pending_kades',
         if (butuhAccUlang) 'published_at': null,
         'edited_at': Timestamp.fromDate(DateTime.now()),
@@ -705,6 +712,28 @@ class DataController extends GetxController {
       return false;
     } finally {
       isSubmitting.value = false;
+    }
+  }
+
+  // ─── PRIORITAS: Admin atur tingkat kepentingan info yang sudah tayang ───
+  Future<bool> ubahPrioritas(NewsModel n, int prioritas) async {
+    try {
+      final u = _authCtrl.currentUser.value;
+      if (u == null || !u.isStaff) return false;
+      await _firestore
+          .collection('announcements')
+          .doc(n.id)
+          .update({'prioritas': prioritas.clamp(0, 2)});
+      await AuditLog.catat(
+          aksi: 'Mengatur tingkat kepentingan: ${NewsModel.labelPrioritas(prioritas)}',
+          targetTipe: 'informasi',
+          targetId: n.id,
+          detail: n.judul);
+      await fetchPublishedNews();
+      return true;
+    } catch (e) {
+      errorMsg.value = 'Gagal mengatur tingkat kepentingan: $e';
+      return false;
     }
   }
 

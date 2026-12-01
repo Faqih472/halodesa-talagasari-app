@@ -796,6 +796,38 @@ class TabHomeView extends StatelessWidget {
     );
   }
 
+  void _dialogPrioritas(NewsModel news) {
+    int p = news.prioritas;
+    Get.dialog(StatefulBuilder(
+      builder: (ctx, setD) => AlertDialog(
+        title: const Text('Tingkat kepentingan'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PilihPrioritasInfo(nilai: p, onPilih: (v) => setD(() => p = v)),
+            const SizedBox(height: 10),
+            Text('Info Penting dan Sangat Penting tampil paling atas di Beranda.',
+                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, height: 1.4)),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Get.back(), child: const Text('Batal')),
+          ElevatedButton(
+            onPressed: () async {
+              Get.back();
+              final dc = Get.find<DataController>();
+              final ok = await dc.ubahPrioritas(news, p);
+              showSnack(ok, 'Tingkat kepentingan: ${NewsModel.labelPrioritas(p)}.',
+                  'Gagal. Kategori sensitif hanya dapat diubah Kepala Desa.');
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    ));
+  }
+
   Widget _menuStaff(NewsModel news) {
     return PopupMenuButton<String>(
       padding: EdgeInsets.zero,
@@ -804,6 +836,8 @@ class TabHomeView extends StatelessWidget {
       onSelected: (v) {
         if (v == 'ubah') {
           showFormInformasi(edit: news);
+        } else if (v == 'prioritas') {
+          _dialogPrioritas(news);
         } else if (v == 'perpanjang') {
           dialogPerpanjang(news);
         } else if (v == 'banner') {
@@ -821,6 +855,13 @@ class TabHomeView extends StatelessWidget {
         }
       },
       itemBuilder: (_) => [
+        PopupMenuItem(
+            value: 'prioritas',
+            child: Row(children: [
+              const Icon(Icons.priority_high_rounded, size: 18),
+              const SizedBox(width: 10),
+              Text('Tingkat kepentingan (${NewsModel.labelPrioritas(news.prioritas)})')
+            ])),
         PopupMenuItem(
             value: 'banner',
             child: Row(children: [
@@ -890,6 +931,7 @@ class TabHomeView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    BadgePrioritas(prioritas: news.prioritas),
                     LabelJenisInfo(n: news),
                     Row(
                       children: [

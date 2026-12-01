@@ -257,6 +257,7 @@ class NewsModel {
   final String tema; // '' = otomatis
   final Map<String, dynamic> ekstra; // kolom tambahan sesuai jenis
   final bool banner; // tampil di banner geser Beranda
+  final int prioritas; // 0 biasa | 1 penting | 2 sangat penting (diatur Admin)
   final String hapusStatus; // '' | diajukan | ditolak
   final String hapusAlasan;
   final String revisiStatus; // '' | diajukan | menunggu_kades | ditolak
@@ -289,6 +290,7 @@ class NewsModel {
     this.tema = '',
     this.ekstra = const {},
     this.banner = false,
+    this.prioritas = 0,
     this.hapusStatus = '',
     this.hapusAlasan = '',
     this.revisiStatus = '',
@@ -314,6 +316,7 @@ class NewsModel {
       tema: data['tema'] ?? '',
       ekstra: data['ekstra'] is Map ? Map<String, dynamic>.from(data['ekstra'] as Map) : const {},
       banner: data['banner'] == true,
+      prioritas: ((data['prioritas'] ?? 0) as num).toInt().clamp(0, 2),
       hapusStatus: data['hapus_status'] ?? '',
       hapusAlasan: data['hapus_alasan'] ?? '',
       revisiStatus: data['revisi_status'] ?? '',
@@ -324,6 +327,17 @@ class NewsModel {
       publishedAt: (data['published_at'] as Timestamp?)?.toDate(),
       berlakuSampai: (data['berlaku_sampai'] as Timestamp?)?.toDate(),
     );
+  }
+
+  /// Tingkat kepentingan (diatur Admin). Info penting tampil paling atas.
+  static String labelPrioritas(int p) =>
+      p >= 2 ? 'Sangat Penting' : (p == 1 ? 'Penting' : 'Biasa');
+
+  /// Urutkan: kepentingan tertinggi dulu, lalu yang terbaru.
+  static int bandingBeranda(NewsModel a, NewsModel b) {
+    final c = b.prioritas.compareTo(a.prioritas);
+    if (c != 0) return c;
+    return (b.publishedAt ?? b.createdAt).compareTo(a.publishedAt ?? a.createdAt);
   }
 
   /// Sudah lewat batas berlaku → tidak ditampilkan di beranda

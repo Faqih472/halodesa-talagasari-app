@@ -1,3 +1,8 @@
+## Tombol Contoh di Ajukan Info, tingkat kepentingan info
+- Ajukan Info / Buat Info: judul dan isi tidak lagi terisi otomatis. Tombol kecil transparan **Contoh** di bawah kolom Isi mengisikan contoh judul + isi sesuai jenis atau kategori yang dipilih terakhir (semua jenis dan semua kategori punya contoh). Bila sudah ada tulisan, ditanya dulu sebelum diganti.
+- Admin: pilihan **Tingkat kepentingan** (Biasa / Penting / Sangat Penting) di form buat/ubah info, di dialog Setujui & Publish, dan di menu titik tiga kartu Beranda. Info Penting tampil paling atas, lalu yang terbaru. Kartu diberi lencana PENTING / SANGAT PENTING. Perubahan tercatat di Log Keputusan.
+- **Deploy ulang firestore.rules** (warga tidak boleh menyetel prioritas sendiri).
+
 ## Statistik hidden, umpan balik 2 sasaran, log keputusan mengikuti mode, kredit login
 - Akun (admin): **Statistik Desa** hidden (muncul saat mode lanjutan). Umpan Balik Warga dan Log Keputusan tetap ada.
 - Umpan balik: **Pelayanan Kepala Desa dihapus** (role hanya Admin & Warga). Warga bisa menilai **Aplikasi** atau **Pelayanan Admin Desa**; admin membaca keduanya.

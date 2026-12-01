@@ -67,7 +67,10 @@ service cloud.firestore {
         allow delete: if isStaff();
       }
       allow read: if login();
-      allow create: if login() && aktif();
+      // 'prioritas' (tingkat kepentingan) hanya boleh diatur Admin.
+      allow create: if login() && aktif()
+        && (isAdmin() || !('prioritas' in request.resource.data)
+            || request.resource.data.prioritas == 0);
       // Kategori sensitif hanya boleh diterbitkan (published) oleh Kepala Desa.
       allow update: if isKades()
         || (login() && request.resource.data.diff(resource.data).affectedKeys()
