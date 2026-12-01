@@ -73,7 +73,6 @@ class TalagasariHubApp extends StatelessWidget {
         Get.put<ChatController>(ChatController(), permanent: true);
         Get.put<OrderController>(OrderController(), permanent: true);
         Get.put<LowonganController>(LowonganController(), permanent: true);
-        Get.put<SosController>(SosController(), permanent: true);
         Get.put<PollController>(PollController(), permanent: true);
         Get.put<AgendaController>(AgendaController(), permanent: true);
         Get.put<LetterController>(LetterController(), permanent: true);
@@ -87,16 +86,12 @@ class TalagasariHubApp extends StatelessWidget {
         GetPage(
           name: '/login',
           page: () => const AuthView(),
-          transition: Transition.fadeIn,
+          transition: Transition.noTransition,
+          transitionDuration: Duration.zero,
         ),
         GetPage(
           name: '/home',
           page: () => const MainLayoutView(),
-          transition: Transition.fadeIn,
-        ),
-        GetPage(
-          name: '/lock',
-          page: () => const LockView(),
           transition: Transition.fadeIn,
         ),
       ],
