@@ -1,3 +1,5 @@
+// [HIDDEN-FITUR] SELURUH FILE INI = Surat Online. Bukan bagian skripsi (aplikasi lanjutan).
+// Hanya tampil setelah usap ke atas 2x di navbar. Lihat lib/core/feature_flags.dart
 // ============================================================
 // letter_view.dart — Surat Online
 //   Warga : LetterHomeView (daftar + ajukan + unduh PDF)
@@ -1018,8 +1020,9 @@ class LetterDetailView extends StatelessWidget {
     final l = letter;
     final String role = auth.role;
     final Color primary = AppTheme.primaryColor(role);
-    final bool adminReview = role == 'admin' && l.status == 'menunggu_review';
-    final bool kadesReview = role == 'kades' && l.status == 'pending_kades';
+    final bool adminReview = role == 'admin' &&
+        (l.status == 'menunggu_review' || l.status == 'pending_kades');
+    final bool kadesReview = false; // role Kades dihapus
     final bool adminTtd = role == 'admin' && l.menungguTtd;
     final Color w = l.kadaluarsa
         ? Colors.red.shade700
@@ -1212,14 +1215,12 @@ class LetterDetailView extends StatelessWidget {
                 Expanded(
                   child: ElevatedButton(
                     onPressed: () async {
-                      final ok = adminReview
-                          ? await ctrl.teruskanKeKades(l)
-                          : await ctrl.terbitkan(l);
+                      final ok = await ctrl.terbitkan(l);
                       if (ok) Get.back();
                       showSnack(ok, 'letter_done_ok'.tr, ctrl.errorMsg.value);
                     },
                     child: Text(
-                        adminReview ? 'letter_forward'.tr : 'letter_issue'.tr,
+                        'letter_issue'.tr,
                         style: const TextStyle(color: Colors.white)),
                   ),
                 ),
