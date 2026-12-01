@@ -601,16 +601,14 @@ class AppUtils {
     if (kategori == 'kesehatan' ||
         kategori == 'ketenagakerjaan' ||
         kategori == 'bantuan_sosial') {
-      return 'pending_kades';
+      return 'menunggu_review_admin'; // tidak ada Kades lagi
     }
     return 'menunggu_review_admin';
   }
 
   /// Apakah kategori ini butuh ACC Kepala Desa?
   static bool isKategoriSensitif(String kategori) {
-    return kategori == 'kesehatan' ||
-        kategori == 'ketenagakerjaan' ||
-        kategori == 'bantuan_sosial';
+    return false; // role Kades dihapus: Admin menyetujui semua kategori
   }
 
   // ─────────────────────────────────────────────────────────
