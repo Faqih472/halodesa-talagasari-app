@@ -13,6 +13,7 @@ import '../controllers/auth_controller.dart';
 import '../controllers/village_controller.dart' show FotoProfilController;
 import '../controllers/complaint_controller.dart';
 import '../controllers/data_controller.dart';
+import '../core/feature_flags.dart';
 import '../core/core.dart';
 import '../core/models.dart';
 import '../core/ui_helpers.dart';
@@ -23,6 +24,7 @@ import 'jasa_view.dart' show AdminJasaTab;
 import 'lapak_view.dart' show LapakStaffTab;
 import 'moderasi_view.dart' show ModerasiTab;
 import 'info_saya_view.dart' show RevisiInfoTab;
+import 'info_jenis.dart' show EkstraInfo, LabelJenisInfo;
 import 'verification_view.dart';
 
 // ============================================================
@@ -175,6 +177,7 @@ class _TabManageViewState extends State<TabManageView> {
       final String role = authCtrl.role;
       final Color primaryColor = AppTheme.primaryColor(role);
       final bool isAdmin = role == 'admin';
+      final bool lanjutan = FiturLanjutan.aktif; // [HIDDEN-FITUR]
       final ComplaintController cmpCtrl = Get.find<ComplaintController>();
       final lowCtrl = Get.find<LowonganController>();
       final infoList = _buildInfoList(dataCtrl, primaryColor, role);
@@ -195,30 +198,21 @@ class _TabManageViewState extends State<TabManageView> {
                   Icons.edit_note_outlined, Colors.teal.shade700, _nRevisi, const RevisiInfoTab()),
               _MenuKelola('Hapus info', 'Warga minta info miliknya dihapus. Baca alasannya, lalu setujui atau tolak.',
                   Icons.delete_sweep_outlined, Colors.red.shade700, _nHapusInfo, const HapusInfoTab()),
-              _MenuKelola('Pengaduan', 'Pengaduan warga. Saring, proses, atau teruskan ke Kades.',
+              if (lanjutan) _MenuKelola('Pengaduan', 'Pengaduan warga. Saring dan proses.',
                   Icons.report_problem_outlined, Colors.orange.shade800, nAduan, const PengaduanStaffTab()),
-              _MenuKelola('Verifikasi KTP', 'Cocokkan data dan foto KTP warga.', Icons.badge_outlined,
-                  Colors.indigo, nKtp, const KtpStaffTab()),
-              _MenuKelola('Verifikasi jasa', 'Penyedia jasa baru yang minta disetujui.', Icons.handyman_outlined,
+              if (lanjutan) _MenuKelola('NIK terdaftar', 'Daftar NIK yang sudah dipakai akun warga.', Icons.badge_outlined,
+                  Colors.indigo, 0, const KtpStaffTab()),
+              if (lanjutan) _MenuKelola('Verifikasi jasa', 'Penyedia jasa baru yang minta disetujui.', Icons.handyman_outlined,
                   Colors.brown, nJasa, const AdminJasaTab()),
-              _MenuKelola('Lowongan', 'Lowongan Butuh Pekerja yang menunggu tayang.', Icons.work_outline,
+              if (lanjutan) _MenuKelola('Lowongan', 'Lowongan Butuh Pekerja yang menunggu tayang.', Icons.work_outline,
                   Colors.blue.shade700, nLow, const LowonganStaffTab()),
-              _MenuKelola('Foto profil', 'Foto profil baru yang perlu dicek.', Icons.account_circle_outlined,
+              if (lanjutan) _MenuKelola('Foto profil', 'Foto profil baru yang perlu dicek.', Icons.account_circle_outlined,
                   Colors.purple, nFoto, const FotoStaffTab()),
-              _MenuKelola('Permintaan hapus', 'Pemilik jasa atau lowongan minta datanya dihapus.',
+              if (lanjutan) _MenuKelola('Permintaan hapus', 'Pemilik jasa atau lowongan minta datanya dihapus.',
                   Icons.delete_outline, Colors.red.shade700, nHapus, const HapusStaffTab()),
             ]
-          : [
-              _MenuKelola('Info menunggu Kades', 'Info yang perlu persetujuan Kepala Desa.', Icons.campaign_outlined,
-                  Colors.green.shade700, nInfo, infoList),
-              _MenuKelola('Perubahan info', 'Perubahan info kategori sensitif.', Icons.edit_note_outlined,
-                  Colors.teal.shade700, _nRevisi, const RevisiInfoTab()),
-              _MenuKelola('Hapus info', 'Permintaan hapus info kategori sensitif.',
-                  Icons.delete_sweep_outlined, Colors.red.shade700, _nHapusInfo, const HapusInfoTab()),
-              _MenuKelola('Pengaduan berat', 'Pengaduan keamanan atau kekerasan yang diteruskan Admin.',
-                  Icons.report_problem_outlined, Colors.orange.shade800, nAduan, const PengaduanStaffTab()),
-            ];
-      final List<_MenuKelola> lapor = isAdmin
+          : <_MenuKelola>[];
+      final List<_MenuKelola> lapor = (isAdmin && lanjutan)
           ? [
               _MenuKelola('Laporan & blokir', 'Laporan konten dan akun warga. Bekukan akun bila melanggar.',
                   Icons.shield_outlined, Colors.red.shade700, _nLapKonten, const ModerasiTab()),
@@ -234,7 +228,7 @@ class _TabManageViewState extends State<TabManageView> {
       return Scaffold(
         backgroundColor: AppTheme.background,
         appBar: AppBar(
-          title: Text(role == 'kades' ? 'Persetujuan Kades' : 'Kelola Desa'),
+          title: const Text('Kelola Desa'),
           backgroundColor: primaryColor,
         ),
         body: RefreshIndicator(
@@ -271,7 +265,7 @@ class _TabManageViewState extends State<TabManageView> {
                 ),
               ]),
             ),
-            _bagian('Perlu ditinjau', 'Ketuk kotak untuk membuka. Angka merah = jumlah yang menunggu.', tinjau, primaryColor),
+            _bagian(lanjutan ? 'Perlu ditinjau' : 'Kelola informasi warga', 'Ketuk kotak untuk membuka. Angka merah = jumlah yang menunggu.', tinjau, primaryColor),
             if (lapor.isNotEmpty) _bagian('Laporan dan keamanan', 'Penegakan Aturan Komunitas.', lapor, primaryColor),
           ]),
         ),
@@ -404,6 +398,7 @@ class _TabManageViewState extends State<TabManageView> {
             ),
             const SizedBox(height: 10),
 
+            LabelJenisInfo(n: news),
             // Judul
             Text(news.judul,
                 style: TextStyle(
@@ -424,6 +419,9 @@ class _TabManageViewState extends State<TabManageView> {
                     height: 1.4),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis),
+            // Kolom tambahan (harga, WhatsApp, dll.), lokasi, masa tayang
+            EkstraInfo(n: news),
+            _ringkasanLengkap(news),
             const SizedBox(height: 4),
 
             // Tombol lihat selengkapnya
@@ -518,6 +516,34 @@ class _TabManageViewState extends State<TabManageView> {
     );
   }
 
+  // Lokasi + masa tayang + jumlah foto, supaya admin bisa memastikan kelengkapan
+  Widget _ringkasanLengkap(NewsModel news) {
+    Widget baris(IconData ikon, String teks, {Color? warna}) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(ikon, size: 15, color: warna ?? AppTheme.textSecondary),
+            const SizedBox(width: 6),
+            Expanded(
+                child: Text(teks,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.3,
+                        color: warna ?? AppTheme.textSecondary))),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (news.lokasiNama.isNotEmpty)
+        baris(Icons.place_outlined, 'Lokasi: ${news.lokasiNama}'),
+      baris(
+          Icons.event_available_outlined,
+          news.berlakuSampai != null
+              ? 'Tayang sampai ${AppUtils.formatTanggal(news.berlakuSampai!)}'
+              : 'Masa tayang belum diisi (admin atur saat publish)'),
+      baris(Icons.photo_library_outlined,
+          news.semuaFoto.isEmpty ? 'Tanpa foto' : '${news.semuaFoto.length} foto'),
+    ]);
+  }
+
   // Detail bottom sheet
   void _showDetail(BuildContext context, NewsModel news) {
     showModalBottomSheet(
@@ -580,6 +606,8 @@ class _TabManageViewState extends State<TabManageView> {
                         fontSize: 15,
                         color: AppTheme.textPrimary,
                         height: 1.6)),
+                EkstraInfo(n: news),
+                _ringkasanLengkap(news),
                 const SizedBox(height: 24),
               ],
             ),
@@ -707,8 +735,6 @@ class _TabPendingViewState extends State<TabPendingView> {
     return Obx(() {
       final String role = authCtrl.role;
       final Color primaryColor = AppTheme.primaryColor(role);
-      final bool admin = role == 'admin';
-
       final Widget draf = _daftar(
         dataCtrl.draftList,
         primaryColor,
@@ -719,43 +745,10 @@ class _TabPendingViewState extends State<TabPendingView> {
             'Saat membuat informasi di Beranda, aktifkan "Simpan sebagai draf" bila belum ingin menayangkannya.',
       );
 
-      if (!admin) {
-        return Scaffold(
-          appBar: AppBar(
-              title: const Text('Draf Saya'), backgroundColor: primaryColor),
-          body: draf,
-        );
-      }
-
-      return DefaultTabController(
-        length: 2,
-        child: Scaffold(
-          appBar: AppBar(
-            title: const Text('Tertunda'),
-            backgroundColor: primaryColor,
-            bottom: TabBar(
-              indicatorColor: Colors.white,
-              labelColor: Colors.white,
-              unselectedLabelColor: Colors.white70,
-              tabs: [
-                Tab(text: 'Draf (${dataCtrl.draftList.length})'),
-                Tab(text: 'Menunggu Kades (${dataCtrl.menungguKades.length})'),
-              ],
-            ),
-          ),
-          body: TabBarView(children: [
-            draf,
-            _daftar(
-              dataCtrl.menungguKades,
-              primaryColor,
-              role,
-              dataCtrl,
-              kosongJudul: 'Tidak ada yang menunggu Kades',
-              kosongSub:
-                  'Informasi kategori sensitif yang Anda kirim akan tampil di sini sampai Kepala Desa memutuskan.',
-            ),
-          ]),
-        ),
+      return Scaffold(
+        appBar: AppBar(
+            title: const Text('Draf Saya'), backgroundColor: primaryColor),
+        body: draf,
       );
     });
   }
