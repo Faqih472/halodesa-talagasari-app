@@ -1,3 +1,5 @@
+// [HIDDEN-FITUR] SELURUH FILE INI = Lapak UMKM. Bukan bagian skripsi (aplikasi lanjutan).
+// Hanya tampil setelah usap ke atas 2x di navbar. Lihat lib/core/feature_flags.dart
 // ============================================================
 // lapak_view.dart — LAPAK UMKM DESA: warga membuka usaha (nasi uduk, toko
 // baju, bengkel, toko buah, dll.), warga lain melihat, memesan lewat chat,
@@ -828,13 +830,15 @@ class _LapakDetailViewState extends State<LapakDetailView> {
       final chat = Get.find<ChatController>();
       final room = await chat.bukaAtauBuatRoom(
           otherUid: l.uid, otherNama: l.namaPemilik, otherFoto: l.fotoPemilik);
-      await chat.kirimPesan(room.id, b.toString().trim(), otherUid: l.uid);
+      await chat.kirimPesan(room.id, b.toString().trim(),
+          otherUid: l.uid, konteks: 'layanan'); // [HIDDEN-FITUR] chat lapak
       showSnack(true, 'Pesanan terkirim ke penjual lewat chat.', '');
       await Get.to(() => ChatRoomView(
             roomId: room.id,
             otherUid: l.uid,
             namaLawan: room.namaLawan(me.uid),
             fotoLawan: room.fotoLawan(me.uid),
+            konteks: 'layanan', // [HIDDEN-FITUR] chat lapak
           ));
     } catch (e) {
       showSnack(false, '', 'Gagal mengirim pesanan: $e');
@@ -1074,6 +1078,7 @@ class _LapakDetailViewState extends State<LapakDetailView> {
             otherUid: l.uid,
             namaLawan: room.namaLawan(me.uid),
             fotoLawan: room.fotoLawan(me.uid),
+            konteks: 'layanan', // [HIDDEN-FITUR] chat lapak
           ));
     } catch (e) {
       showSnack(false, '', 'Tidak dapat membuka obrolan: $e');
@@ -1306,7 +1311,7 @@ class LapakSayaView extends StatelessWidget {
         'hapus_at': Timestamp.now(),
       });
       await notifPeran(['admin'],
-          judul: 'Permintaan hapus lapak', isi: '${l.namaPemilik}: ${l.nama}', tipe: 'info', targetId: l.id);
+          judul: 'Permintaan hapus lapak', isi: '${l.namaPemilik}: ${l.nama}', tipe: 'lapak', targetId: l.id);
       showSnack(true, 'Permintaan hapus terkirim. Lapak tetap tayang sampai Admin menyetujui.', '');
     } catch (_) {
       showSnack(false, '', 'Gagal mengirim permintaan.');
@@ -1954,7 +1959,7 @@ class LapakStaffTab extends StatelessWidget {
             uidTujuan: l.uid,
             judul: 'Lapak dihapus',
             isi: '${l.nama} dihapus sesuai permintaan Anda.',
-            tipe: 'info');
+            tipe: 'lapak');
       } catch (_) {}
       showSnack(true, 'Lapak dihapus.', '');
     } catch (_) {
@@ -1998,7 +2003,7 @@ class LapakStaffTab extends StatelessWidget {
             uidTujuan: l.uid,
             judul: 'Permintaan hapus lapak ditolak',
             isi: '${l.nama}: ${c.text.trim()}',
-            tipe: 'info');
+            tipe: 'lapak');
       } catch (_) {}
       showSnack(true, 'Permintaan ditolak.', '');
     } catch (_) {
@@ -2046,7 +2051,7 @@ class LapakStaffTab extends StatelessWidget {
           uidTujuan: l.uid,
           judul: sembunyi ? 'Lapak Anda disembunyikan' : 'Lapak Anda tampil kembali',
           isi: sembunyi ? '${l.nama}: ${alasan.text.trim()}' : l.nama,
-          tipe: 'info',
+          tipe: 'lapak',
         );
       } catch (_) {}
       showSnack(true, sembunyi ? 'Lapak disembunyikan.' : 'Lapak ditampilkan.', '');
