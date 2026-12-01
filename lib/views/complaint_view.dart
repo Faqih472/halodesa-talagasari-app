@@ -1,3 +1,5 @@
+// [HIDDEN-FITUR] SELURUH FILE INI = Pengaduan. Bukan bagian skripsi (aplikasi lanjutan).
+// Hanya tampil setelah usap ke atas 2x di navbar. Lihat lib/core/feature_flags.dart
 // ============================================================
 // complaint_view.dart — Pengaduan Warga + Verifikasi KTP
 //
@@ -625,7 +627,7 @@ class _BuatPengaduanViewState extends State<BuatPengaduanView> {
                       '2. Tulis judul & ceritakan kejadiannya (tekan "Pakai contoh" bila bingung).\n'
                       '3. Tandai lokasi di peta dan tambah foto.\n'
                       '4. Kirim. Admin memeriksa, lalu laporan ditangani dan Anda dapat kabar.\n'
-                      'Untuk keadaan darurat jiwa, gunakan tombol SOS, bukan pengaduan.',
+                      'Untuk keadaan darurat jiwa, segera hubungi layanan darurat setempat.',
                       style: TextStyle(fontSize: 12.5, height: 1.5)),
                 ),
                 const Text('Langkah 1 — Pilih kelompok masalah',
@@ -947,9 +949,10 @@ class PengaduanDetailView extends StatelessWidget {
     final String nama =
         sembunyi ? 'cmp_hidden_reporter'.tr : c.namaPelapor;
 
-    final bool adminReview = role == 'admin' && c.status == 'menunggu_review';
+    final bool adminReview = role == 'admin' &&
+        (c.status == 'menunggu_review' || c.status == 'pending_kades');
     final bool adminTangani =
-        role == 'admin' && c.status == 'diproses' && c.penanganan == 'admin';
+        role == 'admin' && c.status == 'diproses';
     final bool kadesReview = role == 'kades' && c.status == 'pending_kades';
     final bool kadesTangani =
         role == 'kades' && c.status == 'diproses' && c.penanganan == 'kades';
