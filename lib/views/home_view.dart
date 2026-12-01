@@ -15,6 +15,8 @@ import '../controllers/chat_controller.dart';
 import '../controllers/complaint_controller.dart';
 import '../controllers/data_controller.dart';
 import '../core/core.dart';
+import '../core/tema_app.dart' show TemaApp;
+import '../core/feature_flags.dart';
 import '../core/models.dart';
 import 'admin_view.dart';
 import 'chat_view.dart';
@@ -65,7 +67,18 @@ class _MainLayoutViewState extends State<MainLayoutView> {
       // Pembersihan data kedaluwarsa (hanya berjalan di perangkat Admin/Kades,
       // maksimal sekali per ~20 jam untuk seluruh desa).
       RetensiService.jalankan();
+      // Akun lama tanpa NIK: wajib verifikasi di Pengaturan
+      _cekWajibNik(authCtrl);
+      ever<bool>(authCtrl.perluNik, (v) {
+        if (v) _cekWajibNik(authCtrl);
+      });
     });
+  }
+
+  void _cekWajibNik(AuthController authCtrl) {
+    if (!authCtrl.perluNik.value) return;
+    Get.find<MainController>().goToSettings();
+    tampilkanDialogNikWajib();
   }
 
   @override
@@ -77,7 +90,7 @@ class _MainLayoutViewState extends State<MainLayoutView> {
       final String role = authCtrl.role;
       final bool isStaff = authCtrl.isStaff;
 
-      final List<Widget> pages = isStaff ? _staffPages() : _wargaPages();
+      final List<Widget> pages = _pages(isStaff);
 
       return Theme(
         data: AppTheme.buildTheme(role),
@@ -103,26 +116,18 @@ class _MainLayoutViewState extends State<MainLayoutView> {
     }));
   }
 
-  // ─────────────────────────────────────────────────────────
-  // Halaman untuk Warga (5 tab). Chat ada di AppBar (ikon pesan).
-  // ─────────────────────────────────────────────────────────
-  List<Widget> _wargaPages() => const [
-        TabHomeView(),      // 0: Beranda
-        TabJasaView(),      // 1: Jasa
-        TabPengaduanView(), // 2: Pengaduan
-        NotificationView(), // 3: Notifikasi
-        TabSettingsView(),  // 4: Akun (Pengaturan Akun)
-      ];
-
-  // ─────────────────────────────────────────────────────────
-  // Halaman untuk Admin & Kades (5 tab)
-  // ─────────────────────────────────────────────────────────
-  List<Widget> _staffPages() => const [
-        TabHomeView(),      // 0: Beranda
-        TabManageView(),    // 1: Kelola Pengajuan (+ Verifikasi Jasa utk Admin)
-        TabPendingView(),   // 2: Draft & Tertunda
-        NotificationView(), // 3: Notifikasi
-        TabSettingsView(),  // 4: Akun (Pengaturan Akun)
+  // Indeks halaman: 0 Beranda, 1 Jasa, 2 Pengaduan, 3 Notifikasi, 4 Akun,
+  // 5 Kelola (admin), 6 Tertunda (admin). Tab yang tampil diatur MainController.
+  // [HIDDEN-FITUR] index 1 (Jasa), 2 (Pengaduan), 5 (Kelola), 6 (Tertunda)
+  // tidak muncul di navbar mode skripsi (lihat MainController.navEntries).
+  List<Widget> _pages(bool isStaff) => [
+        const TabHomeView(), // SKRIPSI
+        const TabJasaView(), // [HIDDEN-FITUR]
+        const TabPengaduanView(), // [HIDDEN-FITUR]
+        const NotificationView(), // SKRIPSI (difilter: hanya info warga)
+        const TabSettingsView(), // SKRIPSI
+        if (isStaff) const TabManageView(), // SKRIPSI: kelola info warga (menu lain hidden)
+        if (isStaff) const TabPendingView(), // [HIDDEN-FITUR]
       ];
 }
 
@@ -144,13 +149,15 @@ class _AnimatedBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color primaryColor = AppTheme.primaryColor(role);
-    final items = mainCtrl.currentNavItems;
-
     return Obx(() {
+      final items = mainCtrl.navEntries;
       final int active = mainCtrl.currentIndex.value;
       final int notifUnread = _unreadNotifBadge();
 
-      return Container(
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragEnd: _onUsap,
+        child: Container(
         decoration: BoxDecoration(
           color: AppTheme.surface,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -174,20 +181,21 @@ class _AnimatedBottomNav extends StatelessWidget {
             height: 62,
             child: Row(
               children: List.generate(items.length, (i) {
-                final bool isActive = i == active;
+                final bool isActive = items[i].page == active;
                 int badge = 0;
-                if (i == mainCtrl.idxNotif) {
+                final int pg = items[i].page;
+                if (pg == MainController.idxNotif) {
                   badge = notifUnread;
-                } else if (!isStaff && i == MainController.idxJasa) {
+                } else if (pg == MainController.idxJasa) {
                   badge = _orderBadge();
-                } else if (isStaff && i == 1) {
+                } else if (pg == MainController.idxManage) {
                   badge = _kelolaBadge();
                 }
                 final bool showChatBadge = badge > 0;
 
                 return Expanded(
                   child: InkWell(
-                    onTap: () => mainCtrl.changeTab(i),
+                    onTap: () => mainCtrl.changeTab(items[i].page),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -199,7 +207,7 @@ class _AnimatedBottomNav extends StatelessWidget {
                               duration: const Duration(milliseconds: 220),
                               curve: Curves.easeOut,
                               padding: EdgeInsets.symmetric(
-                                horizontal: isActive ? (items.length > 5 ? 12 : 18) : 8,
+                                horizontal: isActive ? (items.length > 5 ? 8 : 18) : 6,
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
@@ -219,9 +227,9 @@ class _AnimatedBottomNav extends StatelessWidget {
                                         : AppTheme.textSecondary,
                                     size: 23,
                                   ),
-                                  child: (isActive
+                                  child: Icon(isActive
                                       ? items[i].activeIcon
-                                      : items[i].icon) as Widget,
+                                      : items[i].icon),
                                 ),
                               ),
                             ),
@@ -260,7 +268,7 @@ class _AnimatedBottomNav extends StatelessWidget {
                             fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                             color: isActive ? primaryColor : AppTheme.textSecondary,
                           ),
-                          child: Text(items[i].label ?? ''),
+                          child: Text(items[i].label),
                         ),
                       ],
                     ),
@@ -273,13 +281,37 @@ class _AnimatedBottomNav extends StatelessWidget {
             ],
           ),
         ),
-      );
+      ));
     });
+  }
+
+  /// Usap ke atas 2x (dalam 3 detik) pada navbar → buka fitur tersembunyi.
+  static int _usapKe = 0;
+  static DateTime _usapTerakhir = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _onUsap(DragEndDetails d) {
+    if ((d.primaryVelocity ?? 0) > -250) return; // bukan usap ke atas
+    final now = DateTime.now();
+    if (now.difference(_usapTerakhir) > const Duration(seconds: 3)) _usapKe = 0;
+    _usapTerakhir = now;
+    _usapKe++;
+    if (_usapKe >= 2) {
+      _usapKe = 0;
+      if (!mainCtrl.fiturTerbuka.value) mainCtrl.bukaFitur();
+    }
   }
 
   /// Pesanan jasa yang menunggu tindakan saya (sebagai penyedia / pemesan)
   /// Jumlah antrean di tab Kelola (info, pengaduan, KTP, jasa, lowongan, foto, hapus)
   int _kelolaBadge() {
+    // Mode skripsi: hanya antrean info warga.
+    if (!FiturLanjutan.aktif) {
+      try {
+        return Get.find<DataController>().pendingList.length;
+      } catch (_) {
+        return 0;
+      }
+    }
     try {
       final svc = Get.find<ServiceController>();
       final cmp = Get.find<ComplaintController>();
@@ -306,7 +338,7 @@ class _AnimatedBottomNav extends StatelessWidget {
 
   int _unreadNotifBadge() {
     try {
-      return Get.find<NotificationController>().unreadCount.value;
+      return Get.find<NotificationController>().unreadTampil;
     } catch (_) {
       return 0;
     }
@@ -397,7 +429,11 @@ class TabHomeView extends StatelessWidget {
                   ]);
                 }),
               ),
-              const SliverToBoxAdapter(child: LayananDesaSection()),
+              // [HIDDEN-FITUR] Layanan Desa (surat, suara warga, agenda, peta pengaduan)
+              SliverToBoxAdapter(
+                  child: Obx(() => Get.find<MainController>().fiturTerbuka.value
+                      ? const LayananDesaSection()
+                      : const SizedBox.shrink())),
               SliverToBoxAdapter(
                   child: _buildFilterChips(dataCtrl, primaryColor)),
               Obx(() {
@@ -436,8 +472,10 @@ class TabHomeView extends StatelessWidget {
 
   Widget _buildBellIcon() {
     final notifCtrl = Get.find<NotificationController>();
+    // Tombol notifikasi SELALU tampil. Isinya difilter di NotificationView
+    // (mode skripsi hanya notifikasi info warga).
     return Obx(() {
-      final int unread = notifCtrl.unreadCount.value;
+      final int unread = notifCtrl.unreadTampil;
       return Stack(
         alignment: Alignment.center,
         children: [
@@ -494,11 +532,11 @@ class TabHomeView extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             nama.isEmpty ? 'Warga Talagasari' : nama,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            maxLines: 3,
+            softWrap: true,
+            style: TextStyle(
               fontFamily: AppTheme.fontJudul,
-              fontSize: 30,
+              fontSize: nama.length > 22 ? 22 : (nama.length > 14 ? 26 : 30),
               height: 1.15,
               color: Colors.white,
             ),
@@ -537,69 +575,224 @@ class TabHomeView extends StatelessWidget {
     );
   }
 
+  // Filter Beranda: 4 tombol tetap (tanpa geser samping).
+  // Info Saya | Semua Info | Tersimpan | Info Lainnya (pilih jenis/kategori).
   Widget _buildFilterChips(DataController dataCtrl, Color primaryColor) {
-    final filters = [
-      {'value': 'semua', 'label': 'Semua'},
-      {'value': 'tersimpan', 'label': '🔖 Tersimpan'},
-      {'value': 'jenis:kehilangan', 'label': '🔎 Kehilangan'},
-      {'value': 'jenis:dijual', 'label': '🏷️ Dijual'},
-      {'value': 'jenis:sumbangan', 'label': '💗 Bantuan'},
-      {'value': 'jenis:sebelum_sesudah', 'label': '✨ Sebelum-Sesudah'},
-      {'value': 'jenis:galeri', 'label': '📷 Galeri'},
-      {'value': 'jenis:polling_mini', 'label': '🗳️ Tanya Cepat'},
-      for (final g in NewsModel.kelompokInfo)
-        {'value': 'grp:${g['id']}', 'label': g['label'] as String},
-    ];
-
     return Container(
       color: AppTheme.surface,
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Obx(() => Row(
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ActionChip(
-                avatar: Icon(Icons.person_outline, size: 16, color: primaryColor),
-                label: const Text('Info Saya', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                backgroundColor: AppTheme.surface,
-                side: BorderSide(color: primaryColor),
-                onPressed: () => Get.to(() => const InfoSayaView()),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Obx(() {
+        final String f = dataCtrl.filterKategori.value;
+        final bool semua = f == 'semua';
+        final bool simpan = f == 'tersimpan';
+        final bool lain = !semua && !simpan;
+        Widget tab(IconData ikon, String label, bool aktif, VoidCallback onTap) {
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: aktif ? primaryColor.withOpacity(0.14) : AppTheme.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: aktif ? primaryColor : Colors.grey.shade300,
+                        width: aktif ? 1.5 : 1),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(ikon,
+                          size: 18,
+                          color: aktif ? primaryColor : AppTheme.textSecondary),
+                      const SizedBox(height: 3),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(label,
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: aktif ? FontWeight.w700 : FontWeight.w500,
+                                color: aktif ? primaryColor : AppTheme.textSecondary)),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-            ...filters.map((f) {
-            final isActive =
-                dataCtrl.filterKategori.value == f['value'];
-            return Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilterChip(
-                label: Text(f['label']!),
-                selected: isActive,
-                onSelected: (_) => dataCtrl.setFilter(f['value']!),
-                selectedColor: primaryColor.withOpacity(0.15),
-                checkmarkColor: primaryColor,
-                labelStyle: TextStyle(
-                  color: isActive
-                      ? primaryColor
-                      : AppTheme.textSecondary,
-                  fontWeight: isActive
-                      ? FontWeight.w600
-                      : FontWeight.normal,
-                  fontSize: 12,
-                ),
-                side: BorderSide(
-                    color: isActive
-                        ? primaryColor
-                        : Colors.grey.shade300),
-                backgroundColor: AppTheme.surface,
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              tab(Icons.person_outline, 'Info Saya', false,
+                  () => Get.to(() => const InfoSayaView())),
+              tab(Icons.dashboard_outlined, 'Semua Info', semua,
+                  () => dataCtrl.setFilter('semua')),
+              tab(Icons.bookmark_border, 'Tersimpan', simpan,
+                  () => dataCtrl.setFilter('tersimpan')),
+              tab(Icons.tune, 'Info Lainnya', lain,
+                  () => _bukaInfoLainnya(dataCtrl, primaryColor)),
+            ]),
+            if (lain)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(3, 8, 3, 0),
+                child: Row(children: [
+                  Icon(Icons.filter_alt_outlined, size: 15, color: primaryColor),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('Menampilkan: ${_labelFilter(f)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: primaryColor)),
+                  ),
+                  InkWell(
+                    onTap: () => dataCtrl.setFilter('semua'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Row(children: [
+                        Text('Hapus filter',
+                            style: TextStyle(
+                                fontSize: 12, color: AppTheme.textSecondary)),
+                        const SizedBox(width: 2),
+                        Icon(Icons.close, size: 14, color: AppTheme.textSecondary),
+                      ]),
+                    ),
+                  ),
+                ]),
               ),
-            );
-          }),
           ],
-        )),
+        );
+      }),
+    );
+  }
+
+  String _labelFilter(String f) {
+    if (f.startsWith('jenis:')) return jenisDari(f.substring(6)).label;
+    if (f.startsWith('grp:')) {
+      final id = f.substring(4);
+      for (final g in NewsModel.kelompokInfo) {
+        if (g['id'] == id) return g['label'] as String;
+      }
+    }
+    return f;
+  }
+
+  /// Bottom sheet "Info Lainnya": pilih jenis postingan atau kategori desa.
+  void _bukaInfoLainnya(DataController dataCtrl, Color primaryColor) {
+    void pilih(String nilai) {
+      dataCtrl.setFilter(nilai);
+      Get.back();
+    }
+
+    Get.bottomSheet(
+      DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.4,
+        maxChildSize: 0.92,
+        builder: (ctx, scroll) => Container(
+          decoration: BoxDecoration(
+            color: AppTheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: ListView(
+            controller: scroll,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(4)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('Info Lainnya',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text('Pilih tipe info yang ingin ditampilkan.',
+                  style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+              const SizedBox(height: 16),
+              Text('JENIS POSTINGAN',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      letterSpacing: 1,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textSecondary)),
+              const SizedBox(height: 8),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.15,
+                children: [
+                  for (final j in jenisInfo.where((j) => j.id != 'biasa'))
+                    InkWell(
+                      onTap: () => pilih('jenis:${j.id}'),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: j.warna.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: j.warna.withOpacity(0.3)),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(j.ikon, size: 24, color: j.warna),
+                            const SizedBox(height: 5),
+                            Text(j.label,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: j.warna)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text('KATEGORI DESA',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      letterSpacing: 1,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textSecondary)),
+              const SizedBox(height: 4),
+              for (final g in NewsModel.kelompokInfo)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(g['label'] as String,
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w600)),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: () => pilih('grp:${g['id']}'),
+                ),
+            ],
+          ),
+        ),
       ),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
     );
   }
 
@@ -676,10 +869,14 @@ class TabHomeView extends StatelessWidget {
     final kategoriIcon = news.jenis != 'biasa' ? jenisDari(news.jenis).ikon : _kategoriIcon(news.kategori);
     final bool staf = Get.find<AuthController>().isStaff;
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 7, 16, 7),
-      decoration: kartuTalagasari(),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+      // Selebar layar: tanpa margin kiri-kanan, tanpa sudut membulat
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: TemaApp.warnaKartu,
+        border: Border.symmetric(
+            horizontal: BorderSide(color: AppTheme.kremTua, width: 1)),
+      ),
+      child: ClipRect(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -827,10 +1024,15 @@ class TabHomeView extends StatelessWidget {
       // satu foto: penuh selebar kartu, dipotong rapi (tidak ada bingkai abu-abu)
       return GestureDetector(
         onTap: () => tampilkanFoto(f.first),
-        child: SizedBox(
-          width: double.infinity,
-          height: 260,
-          child: ImageUtil.image(f.first, fit: BoxFit.cover),
+        child: ColoredBox(
+          color: Colors.grey.shade100,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: Get.height * 0.75),
+              child: ImageUtil.image(f.first,
+                  width: double.infinity, fit: BoxFit.fitWidth),
+            ),
+          ),
         ),
       );
     }
@@ -961,37 +1163,43 @@ class TabHomeView extends StatelessWidget {
                               height: 1.6)),
                       EkstraInfo(n: news),
                       if (news.jenis == 'polling_mini') PollingMini(n: news),
-                      if (news.punyaLokasi) ...[
+                      // Lokasi berupa TEKS selalu tampil.
+                      if (news.lokasiNama.isNotEmpty) ...[
                         const SizedBox(height: 12),
-                        if (news.lokasiNama.isNotEmpty)
-                          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            const Icon(Icons.place_outlined, size: 18),
-                            const SizedBox(width: 6),
-                            Expanded(child: Text(news.lokasiNama, style: const TextStyle(fontSize: 13, height: 1.4))),
-                          ]),
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: PetaDenganLokasi(
-                            pusat: LatLng(news.lat, news.lng),
-                            tinggi: 180,
-                            penanda: [
-                              Marker(
-                                point: LatLng(news.lat, news.lng),
-                                width: 40,
-                                height: 40,
-                                alignment: Alignment.topCenter,
-                                child: Icon(Icons.location_on, size: 40, color: Colors.red.shade700),
-                              ),
-                            ],
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: () => bukaUri(uriPeta(news.lat, news.lng)),
-                          icon: const Icon(Icons.directions_outlined, size: 16),
-                          label: const Text('Buka rute di aplikasi peta'),
-                        ),
+                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Icon(Icons.place_outlined, size: 18),
+                          const SizedBox(width: 6),
+                          Expanded(child: Text(news.lokasiNama, style: const TextStyle(fontSize: 13, height: 1.4))),
+                        ]),
                       ],
+                      // [HIDDEN-FITUR] Peta OpenStreetMap + rute hanya di mode lanjutan.
+                      if (news.punyaLokasi)
+                        HiddenFitur(
+                          child: Column(children: [
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: PetaDenganLokasi(
+                                pusat: LatLng(news.lat, news.lng),
+                                tinggi: 180,
+                                penanda: [
+                                  Marker(
+                                    point: LatLng(news.lat, news.lng),
+                                    width: 40,
+                                    height: 40,
+                                    alignment: Alignment.topCenter,
+                                    child: Icon(Icons.location_on, size: 40, color: Colors.red.shade700),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => bukaUri(uriPeta(news.lat, news.lng)),
+                              icon: const Icon(Icons.directions_outlined, size: 16),
+                              label: const Text('Buka rute di aplikasi peta'),
+                            ),
+                          ]),
+                        ),
                       const SizedBox(height: 10),
                       InfoAksi(news: news),
                       if (Get.find<AuthController>().isStaff) ...[
@@ -1186,7 +1394,7 @@ class NotificationView extends StatelessWidget {
               showSnack(true, '$n notifikasi dibaca dihapus.', '');
             },
           ),
-          Obx(() => notifCtrl.unreadCount.value > 0
+          Obx(() => notifCtrl.unreadTampil > 0
               ? TextButton(
                   onPressed: notifCtrl.tandaiSemuaDibaca,
                   child: Text('notif_mark_all'.tr,
@@ -1196,7 +1404,7 @@ class NotificationView extends StatelessWidget {
         ],
       ),
       body: Obx(() {
-        final list = notifCtrl.daftar;
+        final list = notifCtrl.daftarTampil;
         if (list.isEmpty) {
           return EmptyState(
             icon: Icons.notifications_none,
@@ -1223,7 +1431,7 @@ class NotificationView extends StatelessWidget {
               key: ValueKey(n.id),
               delay: Duration(milliseconds: 40 * (i % 10)),
               dy: 12,
-              child: _buildTile(n, notifCtrl, primaryColor, authCtrl),
+              child: _buildTile(context, n, notifCtrl, primaryColor, authCtrl),
             );
           },
         );
@@ -1237,7 +1445,10 @@ class NotificationView extends StatelessWidget {
       case 'pesanan':
         return const Color(0xFFE65100);
       case 'chat':
+      case 'chat_layanan':
         return const Color(0xFF1565C0);
+      case 'komentar':
+        return const Color(0xFF00897B);
       case 'pengaduan':
         return const Color(0xFFC62828);
       case 'sistem':
@@ -1247,8 +1458,30 @@ class NotificationView extends StatelessWidget {
     }
   }
 
-  Widget _buildTile(AppNotification n, NotificationController notifCtrl,
-      Color primaryColor, AuthController authCtrl) {
+  /// Buka postingan dari notifikasi komentar / info baru.
+  Future<void> _bukaPostDariNotif(
+      BuildContext context, AppNotification n, Color primary) async {
+    final id = n.targetId ?? '';
+    if (id.isEmpty) return;
+    try {
+      final d = await FirebaseFirestore.instance.collection('announcements').doc(id).get();
+      if (!d.exists) {
+        showSnack(false, '', 'Info ini sudah tidak tersedia.');
+        return;
+      }
+      final news = NewsModel.fromFirestore(d);
+      if (n.tipe == 'komentar') {
+        await bukaKomentar(news);
+      } else {
+        const TabHomeView()._showDetailBerita(context, news, primary);
+      }
+    } catch (_) {
+      showSnack(false, '', 'Gagal membuka info.');
+    }
+  }
+
+  Widget _buildTile(BuildContext context, AppNotification n,
+      NotificationController notifCtrl, Color primaryColor, AuthController authCtrl) {
     final Color c = _warnaTipe(n.tipe, primaryColor);
     return Dismissible(
       key: ValueKey('dismiss_${n.id}'),
@@ -1269,7 +1502,9 @@ class NotificationView extends StatelessWidget {
           onTap: () {
             notifCtrl.tandaiDibaca(n.id);
             // Navigasi ringan sesuai tipe
-            if (n.tipe == 'chat') {
+            if (n.tipe == 'komentar' || n.tipe == 'info_baru') {
+              _bukaPostDariNotif(context, n, primaryColor);
+            } else if (n.tipe == 'chat' || n.tipe == 'chat_layanan') {
               final c = Get.find<ChatController>();
               c.listenMyRooms();
               Get.to(() => const ChatListView());
@@ -1278,8 +1513,6 @@ class NotificationView extends StatelessWidget {
                 final m = Get.find<MainController>();
                 authCtrl.isStaff ? m.goToManage() : m.goToMyRequest();
               } catch (_) {}
-            } else if (n.tipe == 'sos') {
-              Get.to(() => const SosView());
             } else if (n.tipe == 'surat') {
               Get.to(() => const LetterHomeView());
             } else if (n.tipe == 'agenda') {
@@ -1298,7 +1531,8 @@ class NotificationView extends StatelessWidget {
               } catch (_) {}
             } else if (n.tipe == 'info' && authCtrl.isStaff) {
               try {
-                Get.find<MainController>().goToPending();
+                final m = Get.find<MainController>();
+                FiturLanjutan.aktif ? m.goToPending() : m.goToManage();
               } catch (_) {}
             }
           },
