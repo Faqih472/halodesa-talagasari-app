@@ -4,9 +4,16 @@ service cloud.firestore {
 
     function login()   { return request.auth != null; }
     function me()      { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    function isAdmin() { return login() && me().role == 'admin'; }
-    function isKades() { return login() && me().role == 'kades'; }
-    function isStaff() { return login() && me().role in ['admin', 'kades']; }
+    // Role Kades dihapus: hanya 'warga' dan 'admin'. Data lama bernilai 'kades'
+    // diperlakukan sebagai admin supaya tidak ada akun yang terkunci.
+    function isAdmin() { return login() && me().role in ['admin', 'kades']; }
+    function isKades() { return isAdmin(); }
+    function isStaff() { return isAdmin(); }
+    // NIK sudah diklaim oleh akun yang sedang login (koleksi nik_terpakai)
+    function nikSah(nik) {
+      return nik is string
+        && get(/databases/$(database)/documents/nik_terpakai/$(nik)).data.uid == request.auth.uid;
+    }
     // Akun tidak sedang dibekukan (permanen atau belum lewat masanya)
     function aktif() {
       return me().get('suspend_permanen', false) != true
@@ -18,13 +25,20 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if login();
       allow create: if login() && request.auth.uid == uid
-                    && request.resource.data.role == 'warga';
+                    && request.resource.data.role == 'warga'
+                    && (request.resource.data.get('isVerified', false) != true
+                        || nikSah(request.resource.data.get('nik', '')));
       // pemilik boleh ubah profil sendiri, tapi TIDAK boleh ubah peran
       allow update: if login() && (
         isAdmin() ||
         (request.auth.uid == uid
+          // isVerified & nik hanya boleh diisi bila NIK sudah diklaim akun ini
+          && (!request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['isVerified', 'nik'])
+              || (request.resource.data.isVerified == true
+                  && nikSah(request.resource.data.nik)))
           && !request.resource.data.diff(resource.data).affectedKeys()
-              .hasAny(['role', 'isVerified', 'foto_url', 'dibekukan',
+              .hasAny(['role', 'foto_url', 'dibekukan',
                        'suspend_permanen', 'suspend_sampai', 'suspend_alasan',
                        'suspend_kategori', 'suspend_oleh', 'suspend_at',
                        'suspend_jumlah'])));
@@ -32,6 +46,15 @@ service cloud.firestore {
         allow create: if login();
         allow read, update, delete: if login() && request.auth.uid == uid;
       }
+    }
+
+    // ── NIK terdaftar (verifikasi identitas): 1 NIK hanya untuk 1 akun ──
+    // Dokumen dibuat sekali (create) oleh akun yang mengklaim; tidak bisa ditimpa.
+    match /nik_terpakai/{nik} {
+      allow read: if login();
+      allow create: if login() && nik.matches('^[0-9]{16}$')
+                    && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isAdmin();
     }
 
     // ── Fitur lama (tetap seperti sebelumnya: cukup login) ──
@@ -221,7 +244,8 @@ service cloud.firestore {
       match /messages/{mid} {
         allow read: if login();
         allow create: if login() && aktif();
-        allow update, delete: if login();   // tandai dibaca + reaksi emoji
+        allow update: if login();   // tandai dibaca + reaksi emoji
+        allow delete: if login() && resource.data.idPengirim == request.auth.uid;
       }
     }
 
@@ -451,10 +475,10 @@ service cloud.firestore {
                     && request.resource.data.status == 'baru';
       allow read: if login() && (
           resource.data.uid == request.auth.uid ||
-          (isAdmin() && resource.data.target in ['kades', 'aplikasi']) ||
+          (isAdmin() && resource.data.target in ['kades', 'aplikasi', 'admin']) ||
           (isKades() && resource.data.target in ['admin', 'aplikasi']));
       allow update: if login() && (
-          (isAdmin() && resource.data.target in ['kades', 'aplikasi']) ||
+          (isAdmin() && resource.data.target in ['kades', 'aplikasi', 'admin']) ||
           (isKades() && resource.data.target in ['admin', 'aplikasi']))
           && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['status', 'ditinjau_oleh', 'ditinjau_at']);
