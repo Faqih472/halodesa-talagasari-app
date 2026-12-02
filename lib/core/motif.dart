@@ -400,12 +400,14 @@ class JudulBagian extends StatelessWidget {
   final String? subjudul;
   final Widget? trailing;
   final EdgeInsets padding;
+  final Color? warna; // warna teks khusus (mis. di atas gambar)
 
   const JudulBagian(
     this.judul, {
     super.key,
     this.subjudul,
     this.trailing,
+    this.warna,
     this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 8),
   });
 
@@ -437,7 +439,8 @@ class JudulBagian extends StatelessWidget {
                     fontFamily: AppTheme.fontJudul,
                     fontSize: 18,
                     fontWeight: FontWeight.w400,
-                    color: AppTheme.textPrimary,
+                    color: warna ?? AppTheme.textPrimary,
+                    shadows: warna != null ? const [Shadow(color: Color(0xCC000000), blurRadius: 6)] : null,
                   ),
                 ),
                 if (subjudul != null)

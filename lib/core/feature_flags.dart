@@ -28,6 +28,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../controllers/auth_controller.dart' show MainController;
+import '../controllers/data_controller.dart' show DataController;
 
 class FiturLanjutan {
   FiturLanjutan._();
@@ -75,4 +76,33 @@ class HiddenFitur extends StatelessWidget {
   Widget build(BuildContext context) => Obx(() => FiturLanjutan.aktif
       ? child
       : (pengganti ?? const SizedBox.shrink()));
+}
+
+/// MODE DEVELOPER (tampilan unlock hidden fitur).
+/// Gambar Astorias hanya tampil di Beranda, pada tampilan awal (tabel pilihan),
+/// saat hidden fitur terbuka. Begitu jenis info dipilih (daftar info tampil),
+/// gambar hilang. Panggil di dalam Obx agar ikut berubah.
+class ModeDeveloper {
+  ModeDeveloper._();
+
+  static const String gambar = 'assets/astorias.jpg';
+
+  static bool get gambarAktif {
+    try {
+      final main = Get.find<MainController>();
+      if (!main.fiturTerbuka.value) return false;
+      if (main.currentIndex.value != MainController.idxBeranda) return false;
+      if (!Get.isRegistered<DataController>()) return true;
+      final String f = Get.find<DataController>().filterKategori.value;
+      return f == 'menu';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Bayangan teks agar tetap terbaca di atas gambar.
+  static const List<Shadow> bayangan = [
+    Shadow(color: Color(0xCC000000), blurRadius: 6, offset: Offset(0, 1)),
+    Shadow(color: Color(0x99000000), blurRadius: 14),
+  ];
 }

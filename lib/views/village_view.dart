@@ -18,6 +18,7 @@ import '../controllers/auth_controller.dart';
 import '../controllers/village_controller.dart';
 import '../core/app_contact.dart';
 import '../core/core.dart';
+import '../core/feature_flags.dart' show ModeDeveloper;
 import '../core/models_extra.dart';
 import '../core/ui_helpers.dart';
 import 'admin_tools_view.dart';
@@ -92,6 +93,7 @@ class LayananDesaSection extends StatelessWidget {
       if (u == null) return const SizedBox.shrink();
       final Color primary = AppTheme.primaryColor(u.role);
       final bool staf = u.role == 'admin';
+      final bool dev = ModeDeveloper.gambarAktif; // kartu transparan di atas gambar
 
       // Menu ringkas: 4 untuk warga, 5 untuk staf.
       // (Statistik, Audit Log, Laporan Jasa ada di menu Akun.)
@@ -112,13 +114,18 @@ class LayananDesaSection extends StatelessWidget {
       ];
 
       return Container(
-        decoration: kartuTalagasari(radius: 24),
+        decoration: dev
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white.withOpacity(0.35)))
+            : kartuTalagasari(radius: 24),
         margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
         padding: const EdgeInsets.fromLTRB(6, 2, 6, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             JudulBagian('hub_title'.tr,
+                warna: dev ? Colors.white : null,
                 padding: const EdgeInsets.fromLTRB(10, 12, 10, 4)),
             LayoutBuilder(builder: (context, box) {
               final int kolom = menu.length > 4 ? 5 : 4;
@@ -143,7 +150,7 @@ class LayananDesaSection extends StatelessWidget {
                                     width: 52,
                                     height: 52,
                                     decoration: BoxDecoration(
-                                      gradient: LinearGradient(
+                                      gradient: dev ? null : LinearGradient(
                                         begin: Alignment.topLeft,
                                         end: Alignment.bottomRight,
                                         colors: [
@@ -153,18 +160,23 @@ class LayananDesaSection extends StatelessWidget {
                                       ),
                                       borderRadius: BorderRadius.circular(18),
                                       border: Border.all(
-                                          color: m.warna.withOpacity(0.22)),
+                                          color: dev
+                                              ? Colors.white.withOpacity(0.4)
+                                              : m.warna.withOpacity(0.22)),
                                     ),
                                     child: Icon(m.icon,
-                                        color: m.warna, size: 25),
+                                        color: dev ? Colors.white : m.warna, size: 25),
                                   )),
                                   const SizedBox(height: 6),
                                   Text(m.label,
                                       maxLines: 2,
                                       textAlign: TextAlign.center,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontSize: 11, height: 1.2)),
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          height: 1.2,
+                                          color: dev ? Colors.white : null,
+                                          shadows: dev ? ModeDeveloper.bayangan : null)),
                                 ],
                               ),
                             ),
