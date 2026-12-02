@@ -369,108 +369,150 @@ IconData ikonTipe(TipeInfo t) => t.jenis != 'biasa'
       (jenisInfo.first.contohJudul, jenisInfo.first.contohIsi);
 }
 
-/// Bottom sheet pilih jenis info. [jumlah] (opsional) menampilkan banyaknya
-/// info yang sedang tayang per jenis (dipakai di Beranda).
+/// Bottom sheet pilih jenis info. Ringkas: 6 tombol kelompok di atas, lalu
+/// hanya jenis di kelompok terpilih yang tampil (tanpa scroll panjang).
+/// [jumlah] (opsional) menampilkan banyaknya info tayang per jenis (Beranda).
 Future<TipeInfo?> pilihTipeInfo({
   String? sekarang,
   bool staf = false,
   Map<String, int>? jumlah,
   String judul = 'Pilih jenis info',
-  String sub = 'Pilih yang paling sesuai. Tiap pilihan sudah jelas peruntukannya.',
+  String sub = 'Pilih kelompok, lalu pilih jenis yang sesuai.',
 }) {
+  String kelompok = sekarang != null
+      ? tipeDariId(sekarang).kelompok
+      : kelompokTipe.first.id;
   return Get.bottomSheet<TipeInfo>(
-    Container(
-      height: Get.height * 0.88,
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: Column(children: [
-        const SizedBox(height: 12),
-        Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-                color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(judul,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+    StatefulBuilder(builder: (ctx, setS) {
+      final daftar = semuaTipe.where((t) => t.kelompok == kelompok).toList();
+      final Color wk = _warnaKelompokTipe[kelompok] ?? const Color(0xFF2E7D32);
+      return Container(
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(sub,
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary))),
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-            children: [
-              for (final g in kelompokTipe) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
-                  child: Text(g.label,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                ),
-                for (final t in semuaTipe.where((t) => t.kelompok == g.id))
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+        child: SafeArea(
+          top: false,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(height: 10),
+            Align(
+                alignment: Alignment.centerLeft,
+                child: Text(judul,
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+            Align(
+                alignment: Alignment.centerLeft,
+                child: Text(sub,
+                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary))),
+            const SizedBox(height: 10),
+            // 6 tombol kelompok (3 x 2)
+            GridView.count(
+              crossAxisCount: 3,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 7,
+              crossAxisSpacing: 7,
+              childAspectRatio: 1.75,
+              children: [
+                for (final g in kelompokTipe)
                   Builder(builder: (_) {
-                    final w = warnaTipe(t);
-                    final pilih = t.id == sekarang;
-                    final int? n = jumlah?[t.id];
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      decoration: BoxDecoration(
-                        color: pilih ? w.withOpacity(0.10) : AppTheme.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: pilih ? w : Colors.grey.shade300),
-                      ),
-                      child: ListTile(
-                        dense: true,
-                        onTap: () => Get.back(result: t),
-                        leading: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                              color: w.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(10)),
-                          child: Icon(ikonTipe(t), size: 20, color: w),
+                    final w = _warnaKelompokTipe[g.id] ?? const Color(0xFF2E7D32);
+                    final aktif = g.id == kelompok;
+                    final int? total = jumlah == null
+                        ? null
+                        : semuaTipe
+                            .where((t) => t.kelompok == g.id)
+                            .fold<int>(0, (a, t) => a + (jumlah[t.id] ?? 0));
+                    return InkWell(
+                      onTap: () => setS(() => kelompok = g.id),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: aktif ? w : w.withOpacity(0.07),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: aktif ? w : w.withOpacity(0.25)),
                         ),
-                        title: Text(
-                            AppUtils.labelKategoriForm(t.kategori, t.label, staf),
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 13.5)),
-                        subtitle: Text(t.untuk, style: const TextStyle(fontSize: 11.5)),
-                        trailing: pilih
-                            ? Icon(Icons.check_circle, color: w)
-                            : (n != null
-                                ? Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                        color: n > 0
-                                            ? w.withOpacity(0.14)
-                                            : Colors.grey.shade200,
-                                        borderRadius: BorderRadius.circular(10)),
-                                    child: Text('$n',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: n > 0 ? w : Colors.grey.shade600)),
-                                  )
-                                : null),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(_ikonKelompokTipe[g.id] ?? Icons.article_outlined,
+                                size: 20, color: aktif ? Colors.white : w),
+                            const SizedBox(height: 3),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                  total == null ? g.pendek : '${g.pendek} · $total',
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: aktif ? Colors.white : w)),
+                            ),
+                          ],
+                        ),
                       ),
                     );
                   }),
               ],
-            ],
-          ),
+            ),
+            const SizedBox(height: 10),
+            // Daftar jenis di kelompok terpilih (maks. 7, muat satu layar)
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final t in daftar)
+                    Builder(builder: (_) {
+                      final w = warnaTipe(t);
+                      final pilih = t.id == sekarang;
+                      final int? n = jumlah?[t.id];
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 5),
+                        decoration: BoxDecoration(
+                          color: pilih ? w.withOpacity(0.10) : AppTheme.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: pilih ? w : Colors.grey.shade300,
+                              width: pilih ? 1.5 : 1),
+                        ),
+                        child: ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          onTap: () => Get.back(result: t),
+                          leading: Icon(ikonTipe(t), size: 22, color: w),
+                          title: Text(
+                              AppUtils.labelKategoriForm(t.kategori, t.label, staf),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 13.5)),
+                          subtitle: Text(t.untuk,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11.5)),
+                          trailing: pilih
+                              ? Icon(Icons.check_circle, color: w)
+                              : (n != null
+                                  ? Text('$n',
+                                      style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: n > 0 ? w : Colors.grey.shade500))
+                                  : null),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ]),
         ),
-      ]),
-    ),
+      );
+    }),
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
   );

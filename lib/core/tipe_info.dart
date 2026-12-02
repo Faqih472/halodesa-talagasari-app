@@ -17,16 +17,17 @@ import 'models.dart';
 class KelompokTipe {
   final String id;
   final String label;
-  const KelompokTipe(this.id, this.label);
+  final String pendek; // untuk tombol kelompok yang ringkas
+  const KelompokTipe(this.id, this.label, this.pendek);
 }
 
 const List<KelompokTipe> kelompokTipe = [
-  KelompokTipe('kabar', '📢 Kabar Resmi Desa'),
-  KelompokTipe('kegiatan', '🎉 Kegiatan & Acara'),
-  KelompokTipe('sosial', '🤝 Sosial & Kepedulian'),
-  KelompokTipe('aman', '🛡️ Keamanan & Lingkungan'),
-  KelompokTipe('ekonomi', '💼 Ekonomi & Usaha'),
-  KelompokTipe('didik', '🎓 Pendidikan & Kesehatan'),
+  KelompokTipe('kabar', '📢 Kabar Resmi Desa', 'Kabar Desa'),
+  KelompokTipe('kegiatan', '🎉 Kegiatan & Acara', 'Kegiatan'),
+  KelompokTipe('sosial', '🤝 Sosial & Kepedulian', 'Sosial'),
+  KelompokTipe('aman', '🛡️ Keamanan & Lingkungan', 'Keamanan'),
+  KelompokTipe('ekonomi', '💼 Ekonomi & Usaha', 'Ekonomi'),
+  KelompokTipe('didik', '🎓 Pendidikan & Kesehatan', 'Pendidikan'),
 ];
 
 class TipeInfo {

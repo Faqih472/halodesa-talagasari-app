@@ -1,3 +1,7 @@
+## Pemilih Jenis Info ringkas, form langsung lengkap
+- Pemilih Jenis Info: 6 tombol kelompok (3x2) di atas, daftar jenis hanya untuk kelompok terpilih (maks. 7 baris), jadi tidak perlu scroll panjang. Di Beranda tombol kelompok menampilkan total info tayang.
+- Form Ajukan/Buat Info: semua kolom langsung tampil rapi. Jenis info tetap wajib dipilih (kartu di bagian atas); kolom khusus (harga, kontak, dst) muncul sesuai jenis. Kirim tanpa memilih jenis ditolak dengan pesan. Tombol Contoh meminta memilih jenis dulu.
+
 ## Jenis Info disatukan (tanpa Info Biasa dan Lainnya)
 - Dua pilihan yang tumpang tindih (Jenis Postingan dan Kategori Desa) digabung menjadi SATU daftar **Jenis Info**: 30 pilihan spesifik dalam 6 kelompok. "Info Biasa" dan "Lainnya (tulis kategori sendiri)" dihapus dari pilihan; tiap jenis punya nama dan peruntukan yang jelas (file baru `lib/core/tipe_info.dart`).
 - Form Ajukan/Buat Info: satu langkah "Pilih jenis info". Isian lain baru tampil setelah memilih. Kolom khusus (harga, kontak, waktu pemakaman, dst.), masa tayang awal, dan contoh mengikuti jenis otomatis.

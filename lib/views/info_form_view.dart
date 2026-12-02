@@ -67,8 +67,8 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
   }
   // Contoh aktif: mengikuti pilihan terakhir (jenis ATAU kategori).
   // Hanya diisikan ke kolom saat tombol "Contoh" diketuk.
-  String contohJudulAktif = jenisInfo.first.contohJudul;
-  String contohIsiAktif = jenisInfo.first.contohIsi;
+  String contohJudulAktif = ''; // terisi setelah jenis info dipilih
+  String contohIsiAktif = '';
   int prioritas = edit?.prioritas ?? 0; // khusus Admin
 
   void terapkanTipe(TipeInfo t, void Function(void Function()) setSheet) {
@@ -111,6 +111,10 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
 
   // Isi kolom judul + isi dengan contoh. Bila sudah ada tulisan sendiri, tanya dulu.
   Future<void> isiContoh(void Function(void Function()) setSheet) async {
+    if (tipe == null) {
+      showSnack(false, '', 'Pilih jenis info dulu supaya contohnya sesuai.');
+      return;
+    }
     final adaTulisan =
         judulCtrl.text.trim().isNotEmpty || isiCtrl.text.trim().isNotEmpty;
     if (adaTulisan) {
@@ -210,7 +214,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                   bag(1, 'Pilih jenis info',
                       modeEdit
                           ? 'Jenis info hanya bisa diganti ke jenis yang isiannya sama.'
-                          : 'Pilih yang paling sesuai dengan info Anda.',
+                          : 'Wajib dipilih. Kolom khusus (harga, kontak, dll) menyesuaikan.',
                       primary),
                   InkWell(
                     borderRadius: BorderRadius.circular(14),
@@ -268,7 +272,6 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                       ]),
                     ),
                   ),
-                  if (tipe != null) ...[
                   if (staf && sensitif && role != 'kades') ...[
                     const SizedBox(height: 8),
                     Container(
@@ -301,7 +304,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                         AppUtils.validateRequired(v, label: 'Judul'),
                     decoration: InputDecoration(
                       labelText: 'Judul',
-                      hintText: contohJudulAktif,
+                      hintText: contohJudulAktif.isEmpty ? 'Judul singkat dan jelas' : contohJudulAktif,
                       prefixIcon: Icon(Icons.title),
                     ),
                   ),
@@ -317,7 +320,7 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                     },
                     decoration: InputDecoration(
                       labelText: 'Isi Informasi',
-                      hintText: contohIsiAktif,
+                      hintText: contohIsiAktif.isEmpty ? 'Tulis isi informasi selengkap mungkin' : contohIsiAktif,
                       prefixIcon: Icon(Icons.description_outlined),
                       alignLabelWithHint: true,
                     ),
@@ -460,6 +463,10 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                           onPressed: dataCtrl.isSubmitting.value
                               ? null
                               : () async {
+                                  if (tipe == null) {
+                                    showSnack(false, '', 'Pilih jenis info dulu.');
+                                    return;
+                                  }
                                   if (!formKey.currentState!.validate()) return;
                                   if (berlaku == null) {
                                     showSnack(false, '', 'expiry_required'.tr);
@@ -596,7 +603,6 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                               backgroundColor: primary),
                         ),
                       )),
-                  ],
                 ],
               ),
             ),
