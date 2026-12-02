@@ -255,6 +255,7 @@ class NewsModel {
   // Pengajuan perubahan oleh pembuat (warga) — menunggu persetujuan Admin/Kades
   final String jenis; // biasa | kehilangan | dijual | duka | galeri | ...
   final String tema; // '' = otomatis
+  final String kelompok; // kelompok Jenis Info, dipakai untuk "Lainnya" (hidden fitur)
   final Map<String, dynamic> ekstra; // kolom tambahan sesuai jenis
   final bool banner; // tampil di banner geser Beranda
   final int prioritas; // 0 biasa | 1 penting | 2 sangat penting (diatur Admin)
@@ -288,6 +289,7 @@ class NewsModel {
     this.lokasiNama = '',
     this.jenis = 'biasa',
     this.tema = '',
+    this.kelompok = '',
     this.ekstra = const {},
     this.banner = false,
     this.prioritas = 0,
@@ -314,6 +316,7 @@ class NewsModel {
       lokasiNama: data['lokasi_nama'] ?? '',
       jenis: data['jenis'] ?? 'biasa',
       tema: data['tema'] ?? '',
+      kelompok: data['kelompok'] ?? '',
       ekstra: data['ekstra'] is Map ? Map<String, dynamic>.from(data['ekstra'] as Map) : const {},
       banner: data['banner'] == true,
       prioritas: ((data['prioritas'] ?? 0) as num).toInt().clamp(0, 2),

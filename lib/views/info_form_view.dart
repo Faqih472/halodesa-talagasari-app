@@ -35,8 +35,14 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
   final alasanUbahCtrl = TextEditingController();
   final judulCtrl = TextEditingController(text: edit?.judul ?? '');
   final isiCtrl = TextEditingController(text: edit?.isi ?? '');
-  String kategori = edit?.kategori ?? 'pengumuman';
-  String kategoriFinal() => kategori; // ditentukan otomatis oleh jenis info
+  final bool awalKustom = (edit?.kategori ?? '').startsWith('custom:');
+  String kategori = awalKustom ? 'lainnya' : (edit?.kategori ?? 'pengumuman');
+  final kategoriKustomCtrl = TextEditingController(
+      text: awalKustom ? edit!.kategori.substring(7) : '');
+  // Ditentukan otomatis oleh jenis info; "Lainnya" memakai nama tulisan sendiri.
+  String kategoriFinal() => kategori == 'lainnya'
+      ? AppUtils.kategoriKustom(kategoriKustomCtrl.text)
+      : kategori;
   // Jenis info yang dipilih (satu pilihan, tanpa "Info Biasa"/"Lainnya").
   // Pembuatan baru: kosong dulu, form baru tampil setelah memilih.
   TipeInfo? tipe = edit != null ? tipeDariNews(edit) : null;
@@ -272,6 +278,22 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                       ]),
                     ),
                   ),
+                  // [HIDDEN-FITUR] Nama jenis sendiri untuk "Lainnya"
+                  if (kategori == 'lainnya') ...[
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: kategoriKustomCtrl,
+                      maxLength: 30,
+                      validator: (v) => (v == null || v.trim().length < 3)
+                          ? 'Tulis nama jenis info minimal 3 huruf'
+                          : null,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama jenis info sendiri',
+                        hintText: 'Contoh: Pemasangan Wifi',
+                        prefixIcon: Icon(Icons.edit_outlined),
+                      ),
+                    ),
+                  ],
                   if (staf && sensitif && role != 'kades') ...[
                     const SizedBox(height: 8),
                     Container(
@@ -501,7 +523,12 @@ Future<void> showFormInformasi({NewsModel? edit}) async {
                                   }
                                   final Map<String, dynamic> tambahan = modeEdit
                                       ? {'tema': tema, 'ekstra': ek}
-                                      : {'jenis': jenis, if (tema.isNotEmpty) 'tema': tema, if (ek.isNotEmpty) 'ekstra': ek};
+                                      : {
+                                          'jenis': jenis,
+                                          if (tipe!.lainnya) 'kelompok': tipe!.kelompok,
+                                          if (tema.isNotEmpty) 'tema': tema,
+                                          if (ek.isNotEmpty) 'ekstra': ek
+                                        };
                                   // Titik peta hanya disimpan di mode lanjutan; mode skripsi: teks saja.
                                   final bool simpanTitik = pakaiLokasi && FiturLanjutan.aktif;
                                   final double? latI = simpanTitik ? titikInfo.latitude : null;

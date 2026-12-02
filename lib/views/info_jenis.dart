@@ -384,7 +384,7 @@ Future<TipeInfo?> pilihTipeInfo({
       : kelompokTipe.first.id;
   return Get.bottomSheet<TipeInfo>(
     StatefulBuilder(builder: (ctx, setS) {
-      final daftar = semuaTipe.where((t) => t.kelompok == kelompok).toList();
+      final daftar = tipeTampil().where((t) => t.kelompok == kelompok).toList();
       final Color wk = _warnaKelompokTipe[kelompok] ?? const Color(0xFF2E7D32);
       return Container(
         decoration: BoxDecoration(

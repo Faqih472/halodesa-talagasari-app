@@ -1,3 +1,7 @@
+## Jenis "Lainnya" kembali di mode unlock (hidden fitur)
+- Mode unlock: setiap kelompok Jenis Info punya pilihan **Lainnya (<kelompok>)** di baris paling bawah. Warga/admin menulis sendiri nama jenisnya (tersimpan sebagai `custom:<nama>` + field `kelompok`). Berlaku di form Ajukan/Buat Info dan di pemilih Jenis Info Beranda (lengkap dengan jumlah info tayang).
+- Mode skripsi: pilihan Lainnya tidak muncul sama sekali; info kategori kustom lama dikelompokkan ke Pengumuman.
+
 ## Pemilih Jenis Info ringkas, form langsung lengkap
 - Pemilih Jenis Info: 6 tombol kelompok (3x2) di atas, daftar jenis hanya untuk kelompok terpilih (maks. 7 baris), jadi tidak perlu scroll panjang. Di Beranda tombol kelompok menampilkan total info tayang.
 - Form Ajukan/Buat Info: semua kolom langsung tampil rapi. Jenis info tetap wajib dipilih (kartu di bagian atas); kolom khusus (harga, kontak, dst) muncul sesuai jenis. Kirim tanpa memilih jenis ditolak dengan pesan. Tombol Contoh meminta memilih jenis dulu.

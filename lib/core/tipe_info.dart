@@ -12,6 +12,7 @@
 //   • jenis    = templat kolom khusus (harga, kontak, waktu, dst.)
 // Keduanya ditentukan otomatis dari jenis info yang dipilih.
 // ============================================================
+import 'feature_flags.dart';
 import 'models.dart';
 
 class KelompokTipe {
@@ -37,8 +38,9 @@ class TipeInfo {
   final String kelompok;
   final String kategori; // disimpan di field 'kategori'
   final String jenis; // templat kolom khusus ('biasa' = tanpa kolom khusus)
+  final bool lainnya; // [HIDDEN-FITUR] "Lainnya": nama jenis ditulis sendiri
   const TipeInfo(this.id, this.label, this.untuk, this.kelompok, this.kategori,
-      {this.jenis = 'biasa'});
+      {this.jenis = 'biasa', this.lainnya = false});
 }
 
 const List<TipeInfo> semuaTipe = [
@@ -118,7 +120,32 @@ const List<TipeInfo> semuaTipe = [
       'Info beasiswa, pelatihan kerja gratis', 'didik', 'beasiswa'),
   TipeInfo('kesehatan', 'Posyandu & Kesehatan',
       'Jadwal posyandu, imunisasi, donor darah', 'didik', 'kesehatan'),
+
+  // ── [HIDDEN-FITUR] "Lainnya" di tiap kelompok. Hanya tampil di mode unlock.
+  // Warga/admin menulis sendiri nama jenisnya (disimpan sebagai custom:<nama>).
+  TipeInfo('lainnya_kabar', 'Lainnya (Kabar Desa)',
+      'Jenis lain di kelompok Kabar Resmi Desa, nama ditulis sendiri',
+      'kabar', 'lainnya', lainnya: true),
+  TipeInfo('lainnya_kegiatan', 'Lainnya (Kegiatan & Acara)',
+      'Jenis lain di kelompok Kegiatan & Acara, nama ditulis sendiri',
+      'kegiatan', 'lainnya', lainnya: true),
+  TipeInfo('lainnya_sosial', 'Lainnya (Sosial & Kepedulian)',
+      'Jenis lain di kelompok Sosial & Kepedulian, nama ditulis sendiri',
+      'sosial', 'lainnya', lainnya: true),
+  TipeInfo('lainnya_aman', 'Lainnya (Keamanan & Lingkungan)',
+      'Jenis lain di kelompok Keamanan & Lingkungan, nama ditulis sendiri',
+      'aman', 'lainnya', lainnya: true),
+  TipeInfo('lainnya_ekonomi', 'Lainnya (Ekonomi & Usaha)',
+      'Jenis lain di kelompok Ekonomi & Usaha, nama ditulis sendiri',
+      'ekonomi', 'lainnya', lainnya: true),
+  TipeInfo('lainnya_didik', 'Lainnya (Pendidikan & Kesehatan)',
+      'Jenis lain di kelompok Pendidikan & Kesehatan, nama ditulis sendiri',
+      'didik', 'lainnya', lainnya: true),
 ];
+
+/// Daftar yang boleh tampil: "Lainnya" hanya di mode unlock (hidden fitur).
+List<TipeInfo> tipeTampil() =>
+    semuaTipe.where((t) => !t.lainnya || FiturLanjutan.aktif).toList();
 
 /// Jenis yang berdiri sendiri (punya tipe sendiri walau kategorinya sama dengan tipe lain).
 const Set<String> _jenisKhusus = {
@@ -137,8 +164,16 @@ TipeInfo tipeDariNews(NewsModel n) {
   if (_jenisKhusus.contains(n.jenis)) {
     return semuaTipe.firstWhere((t) => t.jenis == n.jenis);
   }
+  // Kategori kustom ("Lainnya"): mode unlock → Lainnya di kelompoknya;
+  // mode skripsi → dikelompokkan ke Pengumuman (tidak ada "Lainnya").
+  if (n.kategori.startsWith('custom:') || n.kategori == 'lainnya') {
+    if (FiturLanjutan.aktif) {
+      return tipeDariId('lainnya_${n.kelompok.isEmpty ? 'kabar' : n.kelompok}');
+    }
+    return semuaTipe.first;
+  }
   return semuaTipe.firstWhere(
-    (t) => t.kategori == n.kategori && !_jenisKhusus.contains(t.jenis),
+    (t) => !t.lainnya && t.kategori == n.kategori && !_jenisKhusus.contains(t.jenis),
     orElse: () => semuaTipe.first,
   );
 }
