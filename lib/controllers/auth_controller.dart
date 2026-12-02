@@ -865,6 +865,10 @@ class MainController extends GetxController {
   /// jadi otomatis tersembunyi lagi saat aplikasi dibuka ulang.
   final RxBool fiturTerbuka = false.obs;
 
+  /// Layar sambutan Mode Developer (gambar Astorias). Tampil sekali setiap
+  /// hidden fitur dibuka, hilang setelah diketuk.
+  final RxBool splashDev = false.obs;
+
   final AuthController _authController = Get.find<AuthController>();
 
   String get role => _authController.role;
@@ -887,13 +891,17 @@ class MainController extends GetxController {
     });
   }
 
-  void bukaFitur() => fiturTerbuka.value = true;
+  void bukaFitur() {
+    fiturTerbuka.value = true;
+    splashDev.value = true;
+  }
 
   /// Kembali ke mode skripsi TANPA logout (usap ke atas 2x lagi di navbar).
   /// Pengguna hanya dipindah ke Beranda bila sedang berada di tab hidden
   /// (Jasa, Pengaduan, Tertunda) yang akan hilang dari navbar.
   void kunciFitur() {
     fiturTerbuka.value = false;
+    splashDev.value = false;
     if (currentIndex.value == idxJasa ||
         currentIndex.value == idxMyRequest ||
         currentIndex.value == idxPending) {
@@ -903,6 +911,7 @@ class MainController extends GetxController {
 
   void tutupFitur() {
     fiturTerbuka.value = false;
+    splashDev.value = false;
     currentIndex.value = 0;
   }
 

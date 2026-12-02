@@ -94,26 +94,10 @@ class _MainLayoutViewState extends State<MainLayoutView> {
 
       final List<Widget> pages = _pages(isStaff);
 
-      // MODE DEVELOPER: gambar Astorias di belakang seluruh layar (Beranda awal saja)
-      final bool gambar = ModeDeveloper.gambarAktif;
-
       return Theme(
         data: AppTheme.buildTheme(role),
         child: Stack(fit: StackFit.expand, children: [
-          if (gambar)
-            Positioned.fill(
-              child: ColoredBox(
-                color: Colors.black,
-                child: Image.asset(
-                  ModeDeveloper.gambar,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
           Scaffold(
-          backgroundColor: gambar ? Colors.transparent : null,
           // Halaman di dalam sudah punya Scaffold sendiri yang menyesuaikan keyboard;
           // jangan diubah ukurannya dua kali dan sembunyikan menu bawah saat mengetik.
           resizeToAvoidBottomInset: false,
@@ -129,9 +113,13 @@ class _MainLayoutViewState extends State<MainLayoutView> {
             mainCtrl: mainCtrl,
             role: role,
             isStaff: isStaff,
-            transparan: gambar,
           ),
         ),
+          // Layar sambutan Mode Developer: tampil sekali, hilang saat diketuk
+          if (mainCtrl.splashDev.value)
+            Positioned.fill(
+              child: _DevSplash(onTap: () => mainCtrl.splashDev.value = false),
+            ),
         ]),
       );
     }));
@@ -153,6 +141,85 @@ class _MainLayoutViewState extends State<MainLayoutView> {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Layar sambutan Mode Developer: gambar Astorias + teks besar.
+// Muncul sekali setelah hidden fitur dibuka; ketuk untuk masuk.
+// ─────────────────────────────────────────────────────────────
+class _DevSplash extends StatelessWidget {
+  final VoidCallback onTap;
+  const _DevSplash({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    const List<Shadow> bayangan = [
+      Shadow(color: Color(0xCC000000), blurRadius: 8, offset: Offset(0, 2)),
+      Shadow(color: Color(0x99000000), blurRadius: 20),
+    ];
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (_) => onTap(),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 700),
+        builder: (context, v, child) => Opacity(opacity: v, child: child),
+        child: Material(
+          color: Colors.black,
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  'assets/astorias.jpg',
+                  fit: BoxFit.cover,
+                  alignment: Alignment.topCenter,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      'MODE\nDEVELOPER',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 40,
+                        height: 1.15,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 5,
+                        color: Colors.white.withOpacity(0.8),
+                        shadows: bayangan,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 48,
+                  child: SafeArea(
+                    top: false,
+                    child: Text(
+                      'Ketuk untuk masuk',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 15,
+                        letterSpacing: 1.5,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withOpacity(0.85),
+                        shadows: bayangan,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
 // Bottom Navigation Bar kustom dengan indikator "pill" bergeser
 // dan ikon yang membesar-mengecil (bouncy) saat dipilih.
 // ─────────────────────────────────────────────────────────────
@@ -160,13 +227,11 @@ class _AnimatedBottomNav extends StatelessWidget {
   final MainController mainCtrl;
   final String role;
   final bool isStaff;
-  final bool transparan; // true = di atas gambar Mode Developer
 
   const _AnimatedBottomNav({
     required this.mainCtrl,
     required this.role,
     required this.isStaff,
-    this.transparan = false,
   });
 
   @override
@@ -182,17 +247,15 @@ class _AnimatedBottomNav extends StatelessWidget {
         onVerticalDragEnd: _onUsap,
         child: Container(
         decoration: BoxDecoration(
-          color: transparan ? Colors.black.withOpacity(0.28) : AppTheme.surface,
+          color: AppTheme.surface,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          boxShadow: transparan
-              ? null
-              : [
-                  BoxShadow(
-                    color: const Color(0xFF8A7A4A).withOpacity(0.18),
-                    blurRadius: 18,
-                    offset: const Offset(0, -4),
-                  ),
-                ],
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF8A7A4A).withOpacity(0.18),
+              blurRadius: 18,
+              offset: const Offset(0, -4),
+            ),
+          ],
         ),
         child: ClipRRect(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -247,11 +310,9 @@ class _AnimatedBottomNav extends StatelessWidget {
                                 curve: Curves.easeOut,
                                 child: IconTheme(
                                   data: IconThemeData(
-                                    color: transparan
-                                        ? (isActive ? Colors.white : Colors.white70)
-                                        : (isActive
-                                            ? primaryColor
-                                            : AppTheme.textSecondary),
+                                    color: isActive
+                                        ? primaryColor
+                                        : AppTheme.textSecondary,
                                     size: 23,
                                   ),
                                   child: Icon(isActive
@@ -293,9 +354,7 @@ class _AnimatedBottomNav extends StatelessWidget {
                           style: TextStyle(
                             fontSize: isActive ? 11 : 10.5,
                             fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                            color: transparan
-                                ? (isActive ? Colors.white : Colors.white70)
-                                : (isActive ? primaryColor : AppTheme.textSecondary),
+                            color: isActive ? primaryColor : AppTheme.textSecondary,
                           ),
                           child: Text(items[i].label),
                         ),
@@ -409,7 +468,6 @@ class TabHomeView extends StatelessWidget {
 
       // Back saat daftar info tampil → kembali ke tabel pilihan (bukan keluar).
       final bool dimenu = _filterAktif(dataCtrl) == 'menu';
-      final bool dev = ModeDeveloper.gambarAktif; // Mode Developer: gambar Astorias
       final bool tabBeranda = Get.find<MainController>().currentIndex.value == 0;
       return PopScope(
         canPop: dimenu || !tabBeranda,
@@ -417,11 +475,8 @@ class TabHomeView extends StatelessWidget {
           if (!didPop) dataCtrl.setFilter('menu');
         },
         child: Scaffold(
-        backgroundColor: dev ? Colors.transparent : null,
         appBar: AppBar(
-          backgroundColor: dev ? Colors.black.withOpacity(0.25) : primaryColor,
-          elevation: dev ? 0 : null,
-          scrolledUnderElevation: dev ? 0 : null,
+          backgroundColor: primaryColor,
           toolbarHeight: FiturLanjutan.aktif ? 62 : null,
           title: Row(
             children: [
@@ -449,7 +504,6 @@ class TabHomeView extends StatelessWidget {
                         ),
                       ],
                     ),
-                    // Teks penanda saat hidden fitur terbuka
                     if (FiturLanjutan.aktif)
                       Text('Mode Developer',
                           style: TextStyle(
@@ -472,8 +526,7 @@ class TabHomeView extends StatelessWidget {
         // Warga: ajukan info. Admin/Kades: buat info (pindahan dari tab Tertunda
         // — membuat informasi memang pekerjaan Beranda, bukan "Tertunda").
         floatingActionButton: FloatingActionButton.extended(
-          backgroundColor: dev ? primaryColor.withOpacity(0.35) : primaryColor,
-          elevation: dev ? 0 : null,
+          backgroundColor: primaryColor,
           onPressed: () async {
             if (role == 'warga' && !await wajibVerifikasi()) return;
             await showFormInformasi();
@@ -488,13 +541,9 @@ class TabHomeView extends StatelessWidget {
           onRefresh: () => dataCtrl.fetchPublishedNews(),
           child: CustomScrollView(
             slivers: [
-              // Mode Developer: sapaan Sunda, nama, tanggal, dan header warna dihapus
-              // supaya hanya gambar yang terlihat; ruang kosong menjaga gambar tetap jelas.
               SliverToBoxAdapter(
-                  child: dev
-                      ? SizedBox(height: MediaQuery.of(context).size.height * 0.28)
-                      : _buildWelcomeBanner(
-                          user?.panggilan ?? '', role, primaryColor)),
+                  child: _buildWelcomeBanner(
+                      user?.panggilan ?? '', role, primaryColor)),
               // Banner & strip duka hanya di tampilan "Semua Info" (HIDDEN-FITUR).
               // Mode skripsi: Beranda tidak menampilkan info acak, hanya tabel pilihan.
               SliverToBoxAdapter(
@@ -675,11 +724,6 @@ class TabHomeView extends StatelessWidget {
   // TABEL PILIHAN (tampilan awal Beranda):
   //   Info Saya | Jenis Info & Kategori | Tersimpan | [HIDDEN-FITUR] Semua Info
   Widget _buildTabelPilihan(DataController dataCtrl, Color primaryColor) {
-    // Mode Developer: kartu transparan, teks putih + bayangan agar tetap terbaca
-    final bool dev = ModeDeveloper.gambarAktif;
-    final Color teksUtama = dev ? Colors.white : AppTheme.textPrimary;
-    final Color teksSub = dev ? Colors.white70 : AppTheme.textSecondary;
-    final List<Shadow>? bayang = dev ? ModeDeveloper.bayangan : null;
     Widget baris(IconData ikon, String judul, String sub, VoidCallback onTap) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 10),
@@ -689,23 +733,19 @@ class TabHomeView extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
             decoration: BoxDecoration(
-              color: dev ? Colors.transparent : AppTheme.surface,
+              color: AppTheme.surface,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                  color: dev
-                      ? Colors.white.withOpacity(0.4)
-                      : primaryColor.withOpacity(0.28)),
+              border: Border.all(color: primaryColor.withOpacity(0.28)),
             ),
             child: Row(children: [
               Container(
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(
-                  color: dev ? Colors.transparent : primaryColor.withOpacity(0.12),
+                  color: primaryColor.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(14),
-                  border: dev ? Border.all(color: Colors.white.withOpacity(0.4)) : null,
                 ),
-                child: Icon(ikon, color: dev ? Colors.white : primaryColor, size: 24),
+                child: Icon(ikon, color: primaryColor, size: 24),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -713,19 +753,16 @@ class TabHomeView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(judul,
-                        style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            color: dev ? teksUtama : null,
-                            shadows: bayang)),
+                        style: const TextStyle(
+                            fontSize: 15.5, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 2),
                     Text(sub,
                         style: TextStyle(
-                            fontSize: 12, height: 1.3, color: teksSub, shadows: bayang)),
+                            fontSize: 12, height: 1.3, color: AppTheme.textSecondary)),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: teksSub),
+              Icon(Icons.chevron_right, color: AppTheme.textSecondary),
             ]),
           ),
         ),
@@ -737,15 +774,11 @@ class TabHomeView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Mau lihat info apa?',
-              style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: dev ? teksUtama : null,
-                  shadows: bayang)),
+          const Text('Mau lihat info apa?',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text('Pilih salah satu, lalu info yang sudah tayang akan muncul.',
-              style: TextStyle(fontSize: 12.5, color: teksSub, shadows: bayang)),
+              style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
           const SizedBox(height: 14),
           baris(Icons.person_outline, 'Info Saya',
               'Info yang pernah Anda ajukan dan statusnya',
