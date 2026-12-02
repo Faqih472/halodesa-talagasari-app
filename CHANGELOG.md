@@ -1,3 +1,6 @@
+## Keluar dari mode unlock tanpa logout
+- Usap ke atas 2x di navbar sekarang bolak-balik: saat mode unlock aktif, usap 2x lagi kembali ke mode skripsi. Getar singkat sebagai penanda. Bila sedang di tab hidden (Jasa/Pengaduan/Tertunda) pengguna dipindah ke Beranda; tab skripsi tetap. Beranda kembali ke tabel pilihan.
+
 ## Jenis "Lainnya" kembali di mode unlock (hidden fitur)
 - Mode unlock: setiap kelompok Jenis Info punya pilihan **Lainnya (<kelompok>)** di baris paling bawah. Warga/admin menulis sendiri nama jenisnya (tersimpan sebagai `custom:<nama>` + field `kelompok`). Berlaku di form Ajukan/Buat Info dan di pemilih Jenis Info Beranda (lengkap dengan jumlah info tayang).
 - Mode skripsi: pilihan Lainnya tidak muncul sama sekali; info kategori kustom lama dikelompokkan ke Pengumuman.

@@ -5,6 +5,7 @@
 import 'hapus_info.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:intl/intl.dart';
 import 'package:flutter_map/flutter_map.dart' show Marker;
 import 'package:get/get.dart';
@@ -287,6 +288,7 @@ class _AnimatedBottomNav extends StatelessWidget {
   }
 
   /// Usap ke atas 2x (dalam 3 detik) pada navbar → buka fitur tersembunyi.
+  /// Usap 2x lagi saat sudah terbuka → kembali ke mode skripsi (tanpa logout).
   static int _usapKe = 0;
   static DateTime _usapTerakhir = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -298,7 +300,16 @@ class _AnimatedBottomNav extends StatelessWidget {
     _usapKe++;
     if (_usapKe >= 2) {
       _usapKe = 0;
-      if (!mainCtrl.fiturTerbuka.value) mainCtrl.bukaFitur();
+      HapticFeedback.mediumImpact();
+      if (mainCtrl.fiturTerbuka.value) {
+        mainCtrl.kunciFitur();
+        // Beranda kembali ke tabel pilihan (tampilan "Semua Info"/"Lainnya" ikut hilang)
+        try {
+          Get.find<DataController>().setFilter('menu');
+        } catch (_) {}
+      } else {
+        mainCtrl.bukaFitur();
+      }
     }
   }
 

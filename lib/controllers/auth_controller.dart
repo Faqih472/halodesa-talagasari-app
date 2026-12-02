@@ -889,6 +889,18 @@ class MainController extends GetxController {
 
   void bukaFitur() => fiturTerbuka.value = true;
 
+  /// Kembali ke mode skripsi TANPA logout (usap ke atas 2x lagi di navbar).
+  /// Pengguna hanya dipindah ke Beranda bila sedang berada di tab hidden
+  /// (Jasa, Pengaduan, Tertunda) yang akan hilang dari navbar.
+  void kunciFitur() {
+    fiturTerbuka.value = false;
+    if (currentIndex.value == idxJasa ||
+        currentIndex.value == idxMyRequest ||
+        currentIndex.value == idxPending) {
+      currentIndex.value = 0;
+    }
+  }
+
   void tutupFitur() {
     fiturTerbuka.value = false;
     currentIndex.value = 0;
